@@ -1,0 +1,446 @@
+import '../core/config/ptw_config.dart';
+import '../core/utils/kp_parser.dart';
+import '../data/models/permit_models.dart';
+
+class RenewalStatusInfo {
+  const RenewalStatusInfo({
+    required this.dueMs,
+    required this.overdue,
+    required this.pending,
+    required this.doneCount,
+  });
+
+  final int dueMs;
+  final bool overdue;
+  final RenewalRecord? pending;
+  final int doneCount;
+}
+
+class RouteStep {
+  const RouteStep({
+    required this.title,
+    this.signature,
+    this.isDone = false,
+    this.isCurrent = false,
+  });
+
+  final String title;
+  final SignatureRecord? signature;
+  final bool isDone;
+  final bool isCurrent;
+}
+
+/// Pure domain logic mirroring `01_App/index.html` workflow, numbering,
+/// clash detection, ENR rules, weekly renewals, and signature requirements.
+abstract final class PtwEngine {
+  static const int dayMs = 86400000;
+
+  static const Set<String> signActs = {
+    'submit',
+    'approve',
+    'reject',
+    'resubmit',
+    'enr-create',
+    'enr-approve',
+    'issue',
+    'go',
+    'pmout',
+    'renew',
+    'closereq',
+    'close',
+    'suspend',
+    'cancel-open',
+  };
+
+  static const Set<String> freshSignActs = {
+    'issue',
+    'close',
+    'cancel-open',
+  };
+
+  static bool requiresSignature(String action) => signActs.contains(action);
+  static bool requiresFreshSignature(String action) =>
+      freshSignActs.contains(action);
+
+  static String companyName(Map<String, dynamic> fields) {
+    final co = (fields['company'] ?? '').toString();
+    if (co == 'Subcontractor') {
+      final sub = (fields['subName'] ?? '').toString().trim();
+      return sub.isNotEmpty ? sub : 'Subcontractor';
+    }
+    return co;
+  }
+
+  /// Determines which Permit Manager handles a permit (`pmOf` in prototype):
+  /// - Every TAP and its ENR Notice -> Partner PM (`PMP`)
+  /// - SWAP -> Host's PM
+  /// - GWP -> Executing company's PM (Subcontractor uses `workFor`)
+  static PtwRole _side(String? company, String? workFor) {
+    if (company == 'ALSTOM' ||
+        (company == 'Subcontractor' && workFor == 'ALSTOM')) {
+      return PtwRole.pma;
+    }
+    return PtwRole.pmp;
+  }
+
+  static PtwRole pmOf(Permit p) {
+    if (p.type == PermitType.enr || p.type == PermitType.tap) {
+      return PtwRole.pmp;
+    }
+    if (p.type == PermitType.swap) {
+      return _side(p.strField('host'), p.strField('workFor'));
+    }
+    return _side(p.strField('company'), p.strField('workFor'));
+  }
+
+  static bool needsEnr(Permit p) {
+    final req = p.strField('enrReq');
+    return p.type == PermitType.tap && req.isNotEmpty && req != 'None';
+  }
+
+  static Permit? enrOf(Permit tap, List<Permit> all) {
+    for (final x in all) {
+      if (x.type == PermitType.enr &&
+          x.tapId == tap.id &&
+          x.status != 'enr-rejected') {
+        return x;
+      }
+    }
+    return null;
+  }
+
+  static bool isRoutine(Permit p) =>
+      p.type == PermitType.gwp || (p.type == PermitType.tap && !needsEnr(p));
+
+  static int? _endOfIsoDate(String? iso) {
+    if (iso == null || iso.trim().isEmpty) return null;
+    final parsed = DateTime.tryParse('${iso.trim()}T23:59:59');
+    return parsed?.millisecondsSinceEpoch;
+  }
+
+  static int? validUntil(Permit p, [DateTime? now]) {
+    if (p.openedAt == null) return null;
+    final dateTo = p.strField('dateTo').isNotEmpty
+        ? p.strField('dateTo')
+        : PtwFormatters.isoDate(now);
+    final e = _endOfIsoDate(dateTo) ?? (p.openedAt! + 30 * dayMs);
+    if (isRoutine(p)) {
+      final cap = p.openedAt! + 30 * dayMs;
+      return cap < e ? cap : e;
+    }
+    return e;
+  }
+
+  static RenewalStatusInfo? renewalStatus(Permit p, DateTime now) {
+    if (!isRoutine(p) || p.openedAt == null) return null;
+    final done = p.renewals.where((r) => r.pm != null).toList();
+    final base = done.isNotEmpty ? done.last.pm!.timestamp : p.openedAt!;
+    final dueMs = base + 7 * dayMs;
+    RenewalRecord? pending;
+    for (final r in p.renewals) {
+      if (r.pm == null) {
+        pending = r;
+        break;
+      }
+    }
+    return RenewalStatusInfo(
+      dueMs: dueMs,
+      overdue: now.millisecondsSinceEpoch > dueMs,
+      pending: pending,
+      doneCount: done.length,
+    );
+  }
+
+  static String effectiveStatus(Permit p, DateTime now) {
+    if (p.status == 'open') {
+      final v = validUntil(p, now);
+      if (v != null && now.millisecondsSinceEpoch > v) {
+        return 'expired';
+      }
+      final rn = renewalStatus(p, now);
+      if (rn != null && rn.overdue) {
+        return 'overdue';
+      }
+    }
+    return p.status;
+  }
+
+  static BookInRecord? activeBookIn(Permit p) {
+    for (final b in p.bookins) {
+      if (b.state != 'done') return b;
+    }
+    return null;
+  }
+
+  static List<Permit> slackActive(
+    String enrReq,
+    ProjectCode project,
+    List<Permit> all,
+    DateTime now,
+  ) {
+    final todayStr = PtwFormatters.isoDate(now);
+    return all.where((p) {
+      if (p.project != project || p.type != PermitType.tap) return false;
+      if (p.strField('enrReq') != enrReq) return false;
+      final eff = effectiveStatus(p, now);
+      if (!const {'open', 'overdue', 'suspended'}.contains(eff)) return false;
+      final df = p.strField('dateFrom');
+      final dt = p.strField('dateTo');
+      return df.compareTo(todayStr) <= 0 && dt.compareTo(todayStr) >= 0;
+    }).toList();
+  }
+
+  static List<Permit> findClashes(
+    Permit p,
+    List<Permit> all,
+    DateTime now,
+  ) {
+    final pFrom = p.strField('dateFrom');
+    final pTo = p.strField('dateTo');
+
+    final candidates = all.where((x) {
+      if (x.project != p.project || x.id == p.id || x.number == null) {
+        return false;
+      }
+      final eff = effectiveStatus(x, now);
+      if (!const {'open', 'overdue', 'suspended'}.contains(eff)) return false;
+      final xFrom = x.strField('dateFrom');
+      final xTo = x.strField('dateTo');
+      return xFrom.compareTo(pTo) <= 0 && xTo.compareTo(pFrom) >= 0;
+    });
+
+    if (p.type == PermitType.tap) {
+      final pTrack = p.strField('track');
+      final pKpA = PtwFormatters.parseKpMeters(p.strField('kpFrom'));
+      final pKpB = PtwFormatters.parseKpMeters(p.strField('kpTo'));
+      final pMin = pKpA < pKpB ? pKpA : pKpB;
+      final pMax = pKpA > pKpB ? pKpA : pKpB;
+
+      return candidates.where((x) {
+        if (x.type != PermitType.tap) return false;
+        final xTrack = x.strField('track');
+        final trackOverlap =
+            xTrack == pTrack || xTrack == 'Both' || pTrack == 'Both';
+        if (!trackOverlap) return false;
+        final xKpA = PtwFormatters.parseKpMeters(x.strField('kpFrom'));
+        final xKpB = PtwFormatters.parseKpMeters(x.strField('kpTo'));
+        final xMin = xKpA < xKpB ? xKpA : xKpB;
+        final xMax = xKpA > xKpB ? xKpA : xKpB;
+        return xMin <= pMax && xMax >= pMin;
+      }).toList();
+    }
+
+    String norm(String s) => s.trim().toLowerCase();
+    final bldg = norm(p.strField('building'));
+    final room = norm(p.strField('room'));
+    return candidates.where((x) {
+      if (x.type == PermitType.tap) return false;
+      return norm(x.strField('building')) == bldg &&
+          norm(x.strField('room')) == room;
+    }).toList();
+  }
+
+  /// User-approved Appendix 4 check: moveable 30 km/h slackness is limited
+  /// to 500 m for each side of track (one UP, one DOWN).
+  static String? slackness30LengthWarning(Map<String, dynamic> fields) {
+    if ((fields['enrReq'] ?? '').toString() != 'Slackness 30 km/h') {
+      return null;
+    }
+    final explicitLen = double.tryParse((fields['length'] ?? '').toString());
+    final kpA = PtwFormatters.parseKpMeters(fields['kpFrom']?.toString());
+    final kpB = PtwFormatters.parseKpMeters(fields['kpTo']?.toString());
+    final computedLen = (kpA > 0 && kpB > 0) ? (kpB - kpA).abs() : 0.0;
+    final length = explicitLen ?? computedLen;
+    if (length > 500) {
+      return 'Appendix 4 warning: Moveable 30 km/h slackness is limited to 500 m per track side (current length: ${length.round()} m).';
+    }
+    return null;
+  }
+
+  /// Warns when another active 30 km/h TAP already occupies the same track side.
+  static String? slackness30SideWarning(
+    Permit p,
+    List<Permit> all,
+    DateTime now,
+  ) {
+    if (p.type != PermitType.tap || p.strField('enrReq') != 'Slackness 30 km/h') {
+      return null;
+    }
+    final pTrack = p.strField('track');
+    final active = slackActive('Slackness 30 km/h', p.project, all, now)
+        .where((x) => x.id != p.id)
+        .toList();
+    for (final x in active) {
+      final xt = x.strField('track');
+      if (xt == pTrack || xt == 'Both' || pTrack == 'Both') {
+        return 'Appendix 4 warning: ${x.number ?? x.displayLabel} already has active 30 km/h slackness on $xt (limit is one UP and one DOWN, max 500 m each).';
+      }
+    }
+    return null;
+  }
+
+  static String nextPermitNumber(
+    ProjectCode project,
+    PermitType type,
+    List<Permit> all,
+  ) {
+    final prefix = '${kProjects[project]!.prefix}-${type.code}-';
+    var maxNum = 0;
+    for (final p in all) {
+      if (p.project != project) continue;
+      final numStr = p.number;
+      if (numStr != null && numStr.startsWith(prefix)) {
+        final tail = int.tryParse(numStr.substring(prefix.length)) ?? 0;
+        if (tail > maxNum) maxNum = tail;
+      }
+    }
+    return '$prefix${(maxNum + 1).toString().padLeft(4, '0')}';
+  }
+
+  static String? todoForRole(
+    Permit p,
+    PtwRole role,
+    List<Permit> all,
+    DateTime now,
+  ) {
+    final s = effectiveStatus(p, now);
+    final pm = pmOf(p);
+
+    if (p.type == PermitType.enr) {
+      if (role == pm &&
+          const {'enr-sent', 'enr-endorsed'}.contains(p.status)) {
+        return 'Record ENR response';
+      }
+      return null;
+    }
+    if (s == 'pic') return role == PtwRole.pic ? 'Check the request' : null;
+    if (s == 'ehs') return role == PtwRole.ehs ? 'Validate' : null;
+    if (s == 'host') {
+      return role == PtwRole.host ? 'Approve use of the area' : null;
+    }
+    if (s == 'pm' && role == pm) {
+      if (needsEnr(p)) {
+        final enr = enrOf(p, all);
+        if (enr == null) return 'Prepare ENR Notice';
+        if (enr.status == 'returned') return 'ENR returned · revise';
+        if (enr.status != 'approved') return null;
+      }
+      return 'Issue permit';
+    }
+    if (s == 'rejected') {
+      return role == PtwRole.req ? 'Revise and resubmit' : null;
+    }
+    if (s == 'suspended') {
+      return role == pm ? 'Decide restart' : null;
+    }
+    if (s == 'closing') {
+      final closer = p.type == PermitType.swap ? PtwRole.host : pm;
+      return role == closer ? 'Confirm closure' : null;
+    }
+
+    final bi = activeBookIn(p);
+    if (bi != null) {
+      if (bi.state == 'requested') {
+        return role == pm ? 'Give go-ahead' : null;
+      }
+      if (bi.state == 'in') {
+        return role == PtwRole.pic
+            ? 'Book out before ${bi.blockEnd.isNotEmpty ? bi.blockEnd : 'end of work'}'
+            : null;
+      }
+      if (bi.state == 'out') {
+        return role == pm ? 'Record book-out' : null;
+      }
+    }
+
+    if (s == 'open' || s == 'overdue') {
+      final rn = renewalStatus(p, now);
+      if (rn != null &&
+          (rn.overdue ||
+              (rn.dueMs - now.millisecondsSinceEpoch) < dayMs ||
+              rn.pending != null)) {
+        final pe = rn.pending;
+        final next = pe == null
+            ? PtwRole.pic
+            : (pe.ehs == null ? PtwRole.ehs : pm);
+        if (role == next) return 'Sign weekly renewal';
+      }
+    }
+
+    return null;
+  }
+
+  static List<RouteStep> routeSteps(Permit p, List<Permit> all) {
+    final raw = <(String, SignatureRecord?)>[];
+    if (p.type == PermitType.enr) {
+      raw.add(('Prepared · PM', p.signatures['pm']));
+      raw.add((
+        'Resident engineer',
+        p.endorse == null
+            ? null
+            : SignatureRecord(
+                name: p.endorse!.name,
+                role: 'ENR',
+                timestamp: p.endorse!.timestamp,
+              ),
+      ));
+      raw.add((
+        'Track engineering',
+        p.approval == null
+            ? null
+            : SignatureRecord(
+                name: p.approval!.name,
+                role: 'ENR',
+                timestamp: p.approval!.timestamp,
+              ),
+      ));
+    } else {
+      raw.add(('Request', p.signatures['req']));
+      raw.add(('Check · PIC', p.signatures['pic']));
+      raw.add(('Validate · EHS', p.signatures['ehs']));
+      if (p.type == PermitType.swap) {
+        raw.add(('Host approval', p.signatures['host']));
+      }
+      if (needsEnr(p)) {
+        final e = enrOf(p, all);
+        raw.add((
+          'ENR Notice',
+          (e != null && e.approval != null && e.status == 'approved')
+              ? SignatureRecord(
+                  name: e.number ?? 'ENR',
+                  role: 'ENR',
+                  timestamp: e.approval!.timestamp,
+                )
+              : null,
+        ));
+      }
+      raw.add(('Issued · PM', p.signatures['pm']));
+      raw.add(('Closed', p.signatures['closed']));
+    }
+
+    var currentIndex = raw.indexWhere((e) => e.$2 == null);
+    if (const {'closed', 'cancelled'}.contains(p.status)) {
+      currentIndex = -1;
+    }
+
+    return [
+      for (var i = 0; i < raw.length; i++)
+        RouteStep(
+          title: raw[i].$1,
+          signature: raw[i].$2,
+          isDone: raw[i].$2 != null,
+          isCurrent: raw[i].$2 == null && i == currentIndex,
+        ),
+    ];
+  }
+
+  /// Auto-sets ENR requirement from Distance `d` (Contract Agreement Appendix 4).
+  static String enrRequirementForDistance(String dist) {
+    return switch (dist) {
+      '0 – 2 m' => 'Slackness 8 km/h',
+      '2 – 3 m' => 'Slackness 30 km/h',
+      '> 3 m' => 'None',
+      _ => 'None',
+    };
+  }
+}

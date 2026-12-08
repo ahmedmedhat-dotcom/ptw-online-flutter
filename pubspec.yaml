@@ -1,0 +1,36 @@
+name: alstom_ptw_online
+description: ALSTOM PTW Online — Digital Permit to Work application for CATLDP-LOT 1/2/3 & B10.
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_riverpod: ^2.6.1
+  google_fonts: ^6.2.1
+  image_picker: ^1.1.2
+  path_provider: ^2.1.5
+  pdf: ^3.11.3
+  printing: ^5.14.2
+  share_plus: ^10.1.4
+  shared_preferences: ^2.3.5
+
+dev_dependencies:
+  flutter_lints: ^5.0.0
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/logos/alstom.png
+    - assets/logos/rowad.png
+    - assets/logos/cp.png
+    - assets/fonts/Roboto-Regular.ttf
+    - assets/fonts/Roboto-Bold.ttf
+    - assets/fonts/Roboto-Italic.ttf
+    - assets/fonts/Roboto-BoldItalic.ttf
+    - assets/fonts/RobotoMono-Regular.ttf

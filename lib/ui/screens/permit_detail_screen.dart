@@ -1,0 +1,2253 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
+
+import '../../core/config/ptw_config.dart';
+import '../../core/services/image_compressor.dart';
+import '../../core/utils/kp_parser.dart';
+import '../../data/models/permit_models.dart';
+import '../../domain/ptw_engine.dart';
+import '../../state/ptw_controller.dart';
+import '../../theme/alstom_brand_theme.dart';
+import '../widgets/alstom_widgets.dart';
+import '../widgets/pdf_preview_screen.dart';
+import '../widgets/route_timeline.dart';
+import '../widgets/signed_action_helper.dart';
+
+class PermitDetailScreen extends ConsumerStatefulWidget {
+  const PermitDetailScreen({
+    super.key,
+    required this.permit,
+    this.onBack,
+  });
+
+  final Permit permit;
+  final VoidCallback? onBack;
+
+  @override
+  ConsumerState<PermitDetailScreen> createState() => _PermitDetailScreenState();
+}
+
+class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
+  String? _lastPermitId;
+
+  // Generic action controllers
+  final _whyCtrl = TextEditingController();
+  final _instrOtherCtrl = TextEditingController();
+  final _hostEhsCtrl = TextEditingController();
+  bool _keysHandedOver = false;
+  bool _clashChecked = false;
+  bool _restartApproved = false;
+  bool _swapHandbackChecked = false;
+
+  // ENR Create controllers
+  String _enrReqChoice = '';
+  final _enrReqOtherCtrl = TextEditingController();
+  final _enrDateFromCtrl = TextEditingController();
+  final _enrDateToCtrl = TextEditingController();
+  final _enrTimeFromCtrl = TextEditingController();
+  final _enrTimeToCtrl = TextEditingController();
+  String _enrAnnounce = 'No';
+  final _enrProtocolCtrl = TextEditingController();
+  final _enrAnnounceNoCtrl = TextEditingController();
+
+  // ENR Endorse / Approve controllers
+  final _enrResEngCtrl = TextEditingController();
+  final _enrEndDateCtrl = TextEditingController();
+  final _enrCommentsCtrl = TextEditingController();
+  final _enrReturnWhyCtrl = TextEditingController();
+  final _enrTrackEngCtrl = TextEditingController();
+  final _enrAppDateCtrl = TextEditingController();
+  String _enrAppDecision = 'Approved';
+  final _enrAppCondCtrl = TextEditingController();
+  String? _enrAppPhoto;
+
+  // Book-in / Book-out controllers
+  final _bPostCtrl = TextEditingController();
+  final _bNoCtrl = TextEditingController();
+  final _bStartCtrl = TextEditingController();
+  final _bEndCtrl = TextEditingController();
+  final _bWorkersCtrl = TextEditingController();
+  String? _bPhoto;
+  bool _lookoutsPos = false;
+  bool _trackClear = false;
+  bool _bpInformed = false;
+  bool _enrInformed = false;
+
+  // Renewal & Closure & Stop
+  final _renewWorkersCtrl = TextEditingController();
+  String _closeResult = 'Completed';
+  final _closeWhyCtrl = TextEditingController();
+  String _closeDamage = 'No';
+  bool _closeSafe = false;
+  final List<TextEditingController> _condAfterCtrls = [];
+  final List<String?> _condAfterPhotos = [];
+  final _stopWhyCtrl = TextEditingController();
+  String _cancelReasonCat = '';
+
+  @override
+  void dispose() {
+    for (final c in [
+      _whyCtrl,
+      _instrOtherCtrl,
+      _hostEhsCtrl,
+      _enrReqOtherCtrl,
+      _enrDateFromCtrl,
+      _enrDateToCtrl,
+      _enrTimeFromCtrl,
+      _enrTimeToCtrl,
+      _enrProtocolCtrl,
+      _enrAnnounceNoCtrl,
+      _enrResEngCtrl,
+      _enrEndDateCtrl,
+      _enrCommentsCtrl,
+      _enrReturnWhyCtrl,
+      _enrTrackEngCtrl,
+      _enrAppDateCtrl,
+      _enrAppCondCtrl,
+      _bPostCtrl,
+      _bNoCtrl,
+      _bStartCtrl,
+      _bEndCtrl,
+      _bWorkersCtrl,
+      _renewWorkersCtrl,
+      _closeWhyCtrl,
+      _stopWhyCtrl,
+      ..._condAfterCtrls,
+    ]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  void _syncForPermit(Permit p) {
+    if (_lastPermitId == p.id) return;
+    _lastPermitId = p.id;
+    final today = PtwFormatters.isoDate();
+
+    _whyCtrl.clear();
+    _instrOtherCtrl.clear();
+    _hostEhsCtrl.clear();
+    _keysHandedOver = false;
+    _clashChecked = false;
+    _restartApproved = false;
+    _swapHandbackChecked = false;
+
+    _enrReqChoice = p.strField('enrReq').isNotEmpty ? p.strField('enrReq') : 'Cut line';
+    _enrReqOtherCtrl.clear();
+    _enrDateFromCtrl.text = p.strField('dateFrom').isNotEmpty ? p.strField('dateFrom') : today;
+    _enrDateToCtrl.text = p.strField('dateTo').isNotEmpty ? p.strField('dateTo') : today;
+    _enrTimeFromCtrl.text = p.strField('timeFrom');
+    _enrTimeToCtrl.text = p.strField('timeTo');
+    _enrAnnounce = 'No';
+    _enrProtocolCtrl.clear();
+    _enrAnnounceNoCtrl.clear();
+
+    _enrResEngCtrl.clear();
+    _enrEndDateCtrl.text = today;
+    _enrCommentsCtrl.clear();
+    _enrReturnWhyCtrl.clear();
+    _enrTrackEngCtrl.clear();
+    _enrAppDateCtrl.text = today;
+    _enrAppDecision = 'Approved';
+    _enrAppCondCtrl.clear();
+    _enrAppPhoto = null;
+
+    _bPostCtrl.clear();
+    _bNoCtrl.clear();
+    _bStartCtrl.clear();
+    _bEndCtrl.clear();
+    _bWorkersCtrl.text = p.strField('workers');
+    _bPhoto = null;
+    _lookoutsPos = false;
+    _trackClear = false;
+    _bpInformed = false;
+    _enrInformed = false;
+
+    _renewWorkersCtrl.text = p.strField('workers');
+    _closeResult = 'Completed';
+    _closeWhyCtrl.clear();
+    _closeDamage = 'No';
+    _closeSafe = false;
+
+    for (final c in _condAfterCtrls) {
+      c.dispose();
+    }
+    _condAfterCtrls.clear();
+    _condAfterPhotos.clear();
+    for (final _ in p.conditionItems()) {
+      _condAfterCtrls.add(TextEditingController());
+      _condAfterPhotos.add(null);
+    }
+
+    _stopWhyCtrl.clear();
+    _cancelReasonCat = '';
+  }
+
+  void _toast(String msg) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  Future<String?> _pickImage() async {
+    final src = await showModalBottomSheet<ImageSource>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Wrap(
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('Choose from gallery / files'),
+              onTap: () => Navigator.pop(ctx, ImageSource.gallery),
+            ),
+            ListTile(
+              leading: const Icon(Icons.camera_alt_outlined),
+              title: const Text('Take photo with camera'),
+              onTap: () => Navigator.pop(ctx, ImageSource.camera),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (src == null) return null;
+    return PtwImageHelper.pickAndEncodeImage(source: src);
+  }
+
+  Future<void> _pickIsoDate(TextEditingController ctrl) async {
+    final cur = DateTime.tryParse(ctrl.text) ?? DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: cur,
+      firstDate: DateTime(2024),
+      lastDate: DateTime(2032),
+    );
+    if (picked != null) {
+      setState(() => ctrl.text = PtwFormatters.isoDate(picked));
+    }
+  }
+
+  Future<void> _pickTime(TextEditingController ctrl) async {
+    final parts = ctrl.text.split(':');
+    final initial = parts.length == 2
+        ? TimeOfDay(
+            hour: int.tryParse(parts[0]) ?? 8,
+            minute: int.tryParse(parts[1]) ?? 0,
+          )
+        : const TimeOfDay(hour: 8, minute: 0);
+    final picked = await showTimePicker(context: context, initialTime: initial);
+    if (picked != null) {
+      setState(() {
+        ctrl.text =
+            '${PtwFormatters.pad2(picked.hour)}:${PtwFormatters.pad2(picked.minute)}';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.permit;
+    _syncForPermit(p);
+
+    final state = ref.watch(ptwControllerProvider);
+    final ctrl = ref.read(ptwControllerProvider.notifier);
+    final all = state.permits;
+    final now = DateTime.now();
+    final eff = PtwEngine.effectiveStatus(p, now);
+    final st = statusMeta(eff);
+    final todo = PtwEngine.todoForRole(p, state.role, all, now);
+    final pmRole = PtwEngine.pmOf(p);
+    final tt = Theme.of(context).textTheme;
+
+    final companyStr = PtwEngine.companyName(p.fields);
+    final workForStr = p.strField('company') == 'Subcontractor' &&
+            p.strField('workFor').isNotEmpty
+        ? ' for ${p.strField('workFor')}'
+        : '';
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(AlstomSpacing.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (widget.onBack != null)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: widget.onBack,
+                icon: const Icon(Icons.arrow_back_rounded),
+                label: const Text('Back to list'),
+              ),
+            ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              AlstomPermitChip(type: p.type),
+              AlstomStatusPill(label: st.label, kind: st.kind),
+              if (p.sample) const AlstomSampleTag(),
+            ],
+          ),
+          const SizedBox(height: AlstomSpacing.sm),
+          Wrap(
+            spacing: 12,
+            runSpacing: 10,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(p.displayLabel, style: tt.displaySmall),
+              OutlinedButton.icon(
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => PdfPreviewScreen(
+                        permit: p,
+                        allPermits: all,
+                      ),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
+                label: const Text('View form · PDF'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '${p.type.title} · $companyStr$workForStr · PIC ${p.strField('pic').isNotEmpty ? p.strField('pic') : '–'} · handled by ${pmRole.label}'
+            '${p.number != null && p.ref != null ? ' · Request ${p.ref}' : ''}',
+            style: tt.bodySmall,
+          ),
+          const SizedBox(height: AlstomSpacing.sm),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AlstomSpacing.md,
+                vertical: AlstomSpacing.sm,
+              ),
+              child: AlstomRouteTimeline(
+                steps: PtwEngine.routeSteps(p, all),
+              ),
+            ),
+          ),
+          const SizedBox(height: AlstomSpacing.lg),
+          ..._buildActionPanels(context, p, state, ctrl, eff, todo, now),
+          if (p.rejection != null && eff == 'rejected') ...[
+            AlstomBanner(
+              tone: AlstomBannerTone.error,
+              child: Text(
+                'Returned by ${PtwRole.fromCode(p.rejection!.role).label} ${p.rejection!.name}: ${p.rejection!.why}',
+              ),
+            ),
+            const SizedBox(height: AlstomSpacing.md),
+          ],
+          if (p.suspension != null && eff == 'suspended') ...[
+            AlstomBanner(
+              tone: AlstomBannerTone.error,
+              child: Text(
+                'Suspended by ${PtwRole.fromCode(p.suspension!.role).label} ${p.suspension!.name} '
+                'on ${PtwFormatters.fmtDateTimeShort(p.suspension!.timestamp)}: ${p.suspension!.why}',
+              ),
+            ),
+            const SizedBox(height: AlstomSpacing.md),
+          ],
+          if (eff == 'overdue') ...[
+            AlstomBanner(
+              tone: AlstomBannerTone.error,
+              child: Text(
+                'Weekly renewal was due ${PtwFormatters.fmtDateTimeShort(PtwEngine.renewalStatus(p, now)?.dueMs)}. '
+                'The permit is suspended and no work is done until it is renewed.',
+              ),
+            ),
+            const SizedBox(height: AlstomSpacing.md),
+          ],
+          if (p.type == PermitType.tap && PtwEngine.needsEnr(p)) ...[
+            _buildLinkedEnrBanner(p, all, ctrl),
+            const SizedBox(height: AlstomSpacing.md),
+          ],
+          if (p.type == PermitType.enr) ...[
+            _buildLinkedTapRow(p, all, ctrl),
+            const SizedBox(height: AlstomSpacing.md),
+          ],
+          Text('Details', style: tt.headlineSmall),
+          const SizedBox(height: AlstomSpacing.sm),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(AlstomSpacing.lg),
+              child: _buildDetailsContent(context, p, all),
+            ),
+          ),
+          if (p.type == PermitType.enr &&
+              (p.endorse != null || p.approval != null)) ...[
+            const SizedBox(height: AlstomSpacing.xl),
+            Text('ENR response', style: tt.headlineSmall),
+            const SizedBox(height: AlstomSpacing.sm),
+            _buildEnrResponseCard(p),
+          ],
+          if (p.openedAt != null) ...[
+            const SizedBox(height: AlstomSpacing.md),
+            Text(
+              'Opened ${PtwFormatters.fmtDateTimeShort(p.openedAt)} · valid until ${PtwFormatters.fmtDateTimeShort(PtwEngine.validUntil(p, now))}'
+              '${PtwEngine.isRoutine(p) ? ' with weekly renewal' : ''}'
+              '${p.closedAt != null ? ' · closed ${PtwFormatters.fmtDateTimeShort(p.closedAt)}' : ''}',
+              style: tt.bodySmall,
+            ),
+          ],
+          if (p.type == PermitType.tap && p.openedAt != null) ...[
+            const SizedBox(height: AlstomSpacing.xl),
+            Text('Daily book-in / book-out', style: tt.headlineSmall),
+            const SizedBox(height: AlstomSpacing.sm),
+            _buildBookInsSection(context, p),
+          ],
+          if (PtwEngine.isRoutine(p) && p.openedAt != null) ...[
+            const SizedBox(height: AlstomSpacing.xl),
+            Text('Weekly renewal', style: tt.headlineSmall),
+            const SizedBox(height: AlstomSpacing.sm),
+            _buildRenewalsSection(context, p, eff, now),
+          ],
+          if (p.closure != null) ...[
+            const SizedBox(height: AlstomSpacing.xl),
+            Text('Closure', style: tt.headlineSmall),
+            const SizedBox(height: AlstomSpacing.sm),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(AlstomSpacing.lg),
+                child: Text(
+                  '${p.closure!.result}'
+                  '${p.closure!.why.isNotEmpty ? ' · ${p.closure!.why}' : ''} · '
+                  '${p.closure!.name} ${PtwFormatters.fmtDateTimeShort(p.closure!.timestamp)}',
+                  style: tt.bodyMedium,
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: AlstomSpacing.xl),
+          Text('History', style: tt.headlineSmall),
+          const SizedBox(height: AlstomSpacing.sm),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(AlstomSpacing.lg),
+              child: p.log.isEmpty
+                  ? const Text('No history entries.')
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (final entry in p.log.reversed)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            child: Text.rich(
+                              TextSpan(
+                                style: tt.bodyMedium,
+                                children: [
+                                  TextSpan(
+                                    text:
+                                        '${PtwFormatters.fmtDateTimeShort(entry.timestamp)}  ',
+                                    style: tt.bodySmall,
+                                  ),
+                                  TextSpan(
+                                    text:
+                                        '${entry.what} · ${PtwRole.fromCode(entry.role).label} ${entry.name}',
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+            ),
+          ),
+          const SizedBox(height: AlstomSpacing.huge),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _buildActionPanels(
+    BuildContext context,
+    Permit p,
+    PtwState state,
+    PtwController ctrl,
+    String eff,
+    String? todo,
+    DateTime now,
+  ) {
+    final role = state.role;
+    final pm = role == PtwEngine.pmOf(p);
+    final panels = <Widget>[];
+    final tt = Theme.of(context).textTheme;
+
+    Widget actionCard(String title, Widget child) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: AlstomSpacing.lg),
+        child: Container(
+          padding: const EdgeInsets.all(AlstomSpacing.lg),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surface,
+            borderRadius: BorderRadius.circular(AlstomRadii.card),
+            border: Border.all(
+              color: AlstomColors.primaryNavy,
+              width: 2,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: tt.headlineSmall),
+              const SizedBox(height: AlstomSpacing.sm),
+              child,
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (p.type == PermitType.enr) {
+      if (todo != null) {
+        if (p.status == 'enr-sent') {
+          panels.add(actionCard(
+            'Record ENR response',
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Step 3 · the ENR resident engineer endorses the notice and sends it to track engineering.',
+                  style: tt.bodySmall,
+                ),
+                const SizedBox(height: AlstomSpacing.md),
+                TextField(
+                  controller: _enrResEngCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Resident engineer name *',
+                  ),
+                ),
+                const SizedBox(height: AlstomSpacing.md),
+                TextField(
+                  controller: _enrEndDateCtrl,
+                  readOnly: true,
+                  onTap: () => _pickIsoDate(_enrEndDateCtrl),
+                  decoration: const InputDecoration(
+                    labelText: 'Date *',
+                    suffixIcon: Icon(Icons.calendar_today_outlined, size: 18),
+                  ),
+                ),
+                const SizedBox(height: AlstomSpacing.md),
+                TextField(
+                  controller: _enrCommentsCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(labelText: 'Comments'),
+                ),
+                const SizedBox(height: AlstomSpacing.md),
+                TextField(
+                  controller: _enrReturnWhyCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Reason (if returned)',
+                  ),
+                ),
+                const SizedBox(height: AlstomSpacing.lg),
+                Wrap(
+                  spacing: AlstomSpacing.md,
+                  runSpacing: AlstomSpacing.sm,
+                  children: [
+                    ElevatedButton(
+                      onPressed: () async {
+                        if (_enrResEngCtrl.text.trim().isEmpty) {
+                          return _toast("Enter the resident engineer's name");
+                        }
+                        await ctrl.endorseOrReturnEnr(
+                          enr: p,
+                          residentEngineerName: _enrResEngCtrl.text,
+                          dateIso: _enrEndDateCtrl.text,
+                          comments: _enrCommentsCtrl.text,
+                          isReturn: false,
+                        );
+                      },
+                      child: const Text('Endorsed and sent to track engineering'),
+                    ),
+                    OutlinedButton(
+                      onPressed: () async {
+                        if (_enrResEngCtrl.text.trim().isEmpty) {
+                          return _toast("Enter the resident engineer's name");
+                        }
+                        if (_enrReturnWhyCtrl.text.trim().isEmpty) {
+                          return _toast('Write the reason');
+                        }
+                        await ctrl.endorseOrReturnEnr(
+                          enr: p,
+                          residentEngineerName: _enrResEngCtrl.text,
+                          dateIso: _enrEndDateCtrl.text,
+                          comments: _enrCommentsCtrl.text,
+                          isReturn: true,
+                          returnReason: _enrReturnWhyCtrl.text,
+                        );
+                      },
+                      child: const Text('Returned by resident engineer'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ));
+        } else {
+          final decPhoto = PtwImageHelper.decodeDataUrl(_enrAppPhoto);
+          panels.add(actionCard(
+            'Record ENR response',
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Step 4 · the ENR track engineering engineer approves the notice and keeps the original. Attach a photo of the signed copy.',
+                  style: tt.bodySmall,
+                ),
+                const SizedBox(height: AlstomSpacing.md),
+                TextField(
+                  controller: _enrTrackEngCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Track engineering engineer name *',
+                  ),
+                ),
+                const SizedBox(height: AlstomSpacing.md),
+                TextField(
+                  controller: _enrAppDateCtrl,
+                  readOnly: true,
+                  onTap: () => _pickIsoDate(_enrAppDateCtrl),
+                  decoration: const InputDecoration(
+                    labelText: 'Date *',
+                    suffixIcon: Icon(Icons.calendar_today_outlined, size: 18),
+                  ),
+                ),
+                const SizedBox(height: AlstomSpacing.md),
+                DropdownButtonFormField<String>(
+                  initialValue: _enrAppDecision,
+                  decoration: const InputDecoration(labelText: 'Decision *'),
+                  items: const [
+                    DropdownMenuItem(value: 'Approved', child: Text('Approved')),
+                    DropdownMenuItem(
+                      value: 'Approved with conditions',
+                      child: Text('Approved with conditions'),
+                    ),
+                    DropdownMenuItem(value: 'Rejected', child: Text('Rejected')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => _enrAppDecision = v);
+                  },
+                ),
+                const SizedBox(height: AlstomSpacing.md),
+                TextField(
+                  controller: _enrAppCondCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: 'Conditions / approved dates and times',
+                  ),
+                ),
+                const SizedBox(height: AlstomSpacing.md),
+                Row(
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: () async {
+                        final img = await _pickImage();
+                        if (img != null) setState(() => _enrAppPhoto = img);
+                      },
+                      icon: const Icon(Icons.add_a_photo_outlined, size: 18),
+                      label: Text(_enrAppPhoto == null
+                          ? 'Photo of the approved copy'
+                          : 'Replace photo'),
+                    ),
+                    if (decPhoto != null) ...[
+                      const SizedBox(width: AlstomSpacing.md),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: Image.memory(decPhoto, width: 64, height: 48, fit: BoxFit.cover),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: AlstomSpacing.lg),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: ElevatedButton(
+                    onPressed: () async {
+                      if (_enrTrackEngCtrl.text.trim().isEmpty) {
+                        return _toast("Enter the engineer's name");
+                      }
+                      final sign = await ensureSignedForAction(
+                        context: context,
+                        ref: ref,
+                        action: 'enr-approve',
+                      );
+                      if (sign == null) return;
+                      await ctrl.approveEnr(
+                        enr: p,
+                        engineerName: _enrTrackEngCtrl.text,
+                        dateIso: _enrAppDateCtrl.text,
+                        decision: _enrAppDecision,
+                        conditions: _enrAppCondCtrl.text,
+                        photoBase64: _enrAppPhoto,
+                        sign: sign,
+                      );
+                    },
+                    child: const Text('Save decision'),
+                  ),
+                ),
+              ],
+            ),
+          ));
+        }
+      }
+      return panels;
+    }
+
+    if (todo == 'Check the request' ||
+        todo == 'Validate' ||
+        todo == 'Approve use of the area') {
+      final what = role == PtwRole.pic
+          ? 'Check the scope, MS and RA of your company and the team.'
+          : role == PtwRole.ehs
+              ? 'Validate the RA and the EHS permits. You can stop any work.'
+              : "Approve the Guest's use of your area.";
+
+      panels.add(actionCard(
+        todo!,
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(what, style: tt.bodySmall),
+            if (role == PtwRole.host) ...[
+              const SizedBox(height: AlstomSpacing.sm),
+              Text(
+                'Instructions to the Guest (printed on the form): show this SWAP to security on request · EHS supervisor for the Guest present during the work · protect existing equipment (plastic & wood) · clean the area after work and return the keys.',
+                style: tt.bodySmall,
+              ),
+              CheckboxListTile(
+                value: _keysHandedOver,
+                onChanged: (v) => setState(() => _keysHandedOver = v == true),
+                title: const Text('Keys handed over'),
+                controlAffinity: ListTileControlAffinity.leading,
+                contentPadding: EdgeInsets.zero,
+              ),
+              TextField(
+                controller: _instrOtherCtrl,
+                decoration: const InputDecoration(labelText: 'Other instructions'),
+              ),
+              const SizedBox(height: AlstomSpacing.md),
+              TextField(
+                controller: _hostEhsCtrl,
+                decoration: const InputDecoration(labelText: 'Host EHS (name)'),
+              ),
+            ],
+            const SizedBox(height: AlstomSpacing.md),
+            TextField(
+              controller: _whyCtrl,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: 'Reason if you return it',
+              ),
+            ),
+            const SizedBox(height: AlstomSpacing.lg),
+            Wrap(
+              spacing: AlstomSpacing.md,
+              runSpacing: AlstomSpacing.sm,
+              children: [
+                ElevatedButton(
+                  onPressed: () async {
+                    if (role == PtwRole.host && !_keysHandedOver) {
+                      return _toast('Tick “Keys handed over”');
+                    }
+                    final sign = await ensureSignedForAction(
+                      context: context,
+                      ref: ref,
+                      action: 'approve',
+                    );
+                    if (sign == null) return;
+                    await ctrl.approve(
+                      permit: p,
+                      sign: sign,
+                      hostInfo: role == PtwRole.host
+                          ? HostApprovalInfo(
+                              keysHandedOver: true,
+                              otherInstructions: _instrOtherCtrl.text.trim(),
+                              hostEhs: _hostEhsCtrl.text.trim(),
+                            )
+                          : null,
+                    );
+                  },
+                  child: Text(
+                    role == PtwRole.pic
+                        ? 'Checked – send to EHS'
+                        : role == PtwRole.ehs
+                            ? 'Validated – send on'
+                            : 'Approve',
+                  ),
+                ),
+                OutlinedButton(
+                  onPressed: () async {
+                    final reason = _whyCtrl.text.trim();
+                    if (reason.isEmpty) return _toast('Write the reason');
+                    final sign = await ensureSignedForAction(
+                      context: context,
+                      ref: ref,
+                      action: 'reject',
+                    );
+                    if (sign == null) return;
+                    await ctrl.reject(permit: p, reason: reason, sign: sign);
+                  },
+                  child: const Text('Return to requester'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ));
+    } else if (eff == 'pm' && pm) {
+      if (todo == 'Prepare ENR Notice' || todo == 'ENR returned · revise') {
+        panels.add(actionCard(
+          'Prepare ENR Notice',
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Written request to the ENR resident engineer for this TAP. It gets its number when you send it.',
+                style: tt.bodySmall,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'To: Mr. ENR Resident Engineer · line, KPs, distance d, work and executing company are taken from the TAP.',
+                style: tt.bodySmall,
+              ),
+              const SizedBox(height: AlstomSpacing.md),
+              Text('Requested *', style: tt.labelLarge),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final opt in kEnrRequestedOptions)
+                    ChoiceChip(
+                      label: Text(opt),
+                      selected: _enrReqChoice == opt,
+                      selectedColor: AlstomColors.primaryNavy,
+                      labelStyle: tt.bodyMedium?.copyWith(
+                        color: _enrReqChoice == opt
+                            ? AlstomColors.white
+                            : Theme.of(context).colorScheme.onSurface,
+                      ),
+                      onSelected: (_) => setState(() => _enrReqChoice = opt),
+                    ),
+                ],
+              ),
+              if (_enrReqChoice == 'Other') ...[
+                const SizedBox(height: AlstomSpacing.sm),
+                TextField(
+                  controller: _enrReqOtherCtrl,
+                  decoration: const InputDecoration(labelText: 'Other request *'),
+                ),
+              ],
+              const SizedBox(height: AlstomSpacing.md),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _enrDateFromCtrl,
+                      readOnly: true,
+                      onTap: () => _pickIsoDate(_enrDateFromCtrl),
+                      decoration: const InputDecoration(
+                        labelText: 'Date from *',
+                        suffixIcon: Icon(Icons.calendar_today_outlined, size: 18),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: AlstomSpacing.md),
+                  Expanded(
+                    child: TextField(
+                      controller: _enrDateToCtrl,
+                      readOnly: true,
+                      onTap: () => _pickIsoDate(_enrDateToCtrl),
+                      decoration: const InputDecoration(
+                        labelText: 'Date to *',
+                        suffixIcon: Icon(Icons.calendar_today_outlined, size: 18),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AlstomSpacing.md),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _enrTimeFromCtrl,
+                      readOnly: true,
+                      onTap: () => _pickTime(_enrTimeFromCtrl),
+                      decoration: const InputDecoration(labelText: 'Time from'),
+                    ),
+                  ),
+                  const SizedBox(width: AlstomSpacing.md),
+                  Expanded(
+                    child: TextField(
+                      controller: _enrTimeToCtrl,
+                      readOnly: true,
+                      onTap: () => _pickTime(_enrTimeToCtrl),
+                      decoration: const InputDecoration(labelText: 'Time to'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AlstomSpacing.md),
+              Text('Train traffic announcement needed *', style: tt.labelLarge),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  ChoiceChip(
+                    label: const Text('No (local coordination, 24 h before)'),
+                    selected: _enrAnnounce == 'No',
+                    selectedColor: AlstomColors.primaryNavy,
+                    labelStyle: tt.bodyMedium?.copyWith(
+                      color: _enrAnnounce == 'No'
+                          ? AlstomColors.white
+                          : Theme.of(context).colorScheme.onSurface,
+                    ),
+                    onSelected: (_) => setState(() => _enrAnnounce = 'No'),
+                  ),
+                  ChoiceChip(
+                    label: const Text('Yes'),
+                    selected: _enrAnnounce == 'Yes',
+                    selectedColor: AlstomColors.primaryNavy,
+                    labelStyle: tt.bodyMedium?.copyWith(
+                      color: _enrAnnounce == 'Yes'
+                          ? AlstomColors.white
+                          : Theme.of(context).colorScheme.onSurface,
+                    ),
+                    onSelected: (_) => setState(() => _enrAnnounce = 'Yes'),
+                  ),
+                ],
+              ),
+              if (_enrAnnounce == 'Yes') ...[
+                const SizedBox(height: AlstomSpacing.md),
+                TextField(
+                  controller: _enrProtocolCtrl,
+                  decoration: const InputDecoration(labelText: 'Site protocol No. *'),
+                ),
+                const SizedBox(height: AlstomSpacing.md),
+                TextField(
+                  controller: _enrAnnounceNoCtrl,
+                  decoration: const InputDecoration(labelText: 'Announcement No. *'),
+                ),
+              ],
+              const SizedBox(height: AlstomSpacing.lg),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: ElevatedButton(
+                  onPressed: () async {
+                    if (_enrReqChoice == 'Other' &&
+                        _enrReqOtherCtrl.text.trim().isEmpty) {
+                      return _toast('Fill the fields marked *');
+                    }
+                    if (_enrAnnounce == 'Yes' &&
+                        (_enrProtocolCtrl.text.trim().isEmpty ||
+                            _enrAnnounceNoCtrl.text.trim().isEmpty)) {
+                      return _toast('Fill the fields marked *');
+                    }
+                    if (_enrDateToCtrl.text.compareTo(_enrDateFromCtrl.text) < 0) {
+                      return _toast('Date to is before Date from');
+                    }
+                    final sign = await ensureSignedForAction(
+                      context: context,
+                      ref: ref,
+                      action: 'enr-create',
+                    );
+                    if (sign == null) return;
+                    final enr = await ctrl.createEnrNotice(
+                      tap: p,
+                      enrFormFields: {
+                        'requested': _enrReqChoice,
+                        if (_enrReqChoice == 'Other')
+                          'requested_o': _enrReqOtherCtrl.text.trim(),
+                        'dateFrom': _enrDateFromCtrl.text,
+                        'dateTo': _enrDateToCtrl.text,
+                        'timeFrom': _enrTimeFromCtrl.text,
+                        'timeTo': _enrTimeToCtrl.text,
+                        'announce': _enrAnnounce,
+                        if (_enrAnnounce == 'Yes')
+                          'protocolNo': _enrProtocolCtrl.text.trim(),
+                        if (_enrAnnounce == 'Yes')
+                          'announceNo': _enrAnnounceNoCtrl.text.trim(),
+                      },
+                      sign: sign,
+                    );
+                    _toast('${enr.number} sent');
+                  },
+                  child: const Text('Send ENR Notice'),
+                ),
+              ),
+            ],
+          ),
+        ));
+      } else if (todo == 'Issue permit') {
+        final clashes = PtwEngine.findClashes(p, state.permits, now);
+        final enrReq = p.strField('enrReq');
+        final spCount = (enrReq == 'Slackness 8 km/h' ||
+                enrReq == 'Slackness 30 km/h')
+            ? PtwEngine.slackActive(enrReq, state.project, state.permits, now)
+                .length
+            : 0;
+        final limitReached = spCount >= 2;
+        final lenWarn = PtwEngine.slackness30LengthWarning(p.fields);
+        final sideWarn = PtwEngine.slackness30SideWarning(p, state.permits, now);
+
+        panels.add(actionCard(
+          'Issue permit',
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (clashes.isNotEmpty) ...[
+                AlstomBanner(
+                  tone: AlstomBannerTone.warning,
+                  child: Text(
+                    'Possible clash with ${clashes.map((x) {
+                      final loc = x.type == PermitType.tap
+                          ? 'KP ${x.strField('kpFrom')}–${x.strField('kpTo')} ${x.strField('track')}'
+                          : x.strField('room');
+                      return '${x.number} (${PtwEngine.companyName(x.fields)}, $loc)';
+                    }).join(', ')}. Check with both PICs before issuing.',
+                  ),
+                ),
+                CheckboxListTile(
+                  value: _clashChecked,
+                  onChanged: (v) => setState(() => _clashChecked = v == true),
+                  title: const Text(
+                    'I checked the clash and the works can run together',
+                  ),
+                  controlAffinity: ListTileControlAffinity.leading,
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ] else
+                Text(
+                  'No clash found with open permits in the same area and dates.',
+                  style: tt.bodySmall,
+                ),
+              if (limitReached) ...[
+                const SizedBox(height: AlstomSpacing.sm),
+                AlstomBanner(
+                  tone: AlstomBannerTone.error,
+                  child: Text(
+                    '$enrReq is already active at 2 locations. Appendix 4 allows no more at the same time.',
+                  ),
+                ),
+              ],
+              if (lenWarn != null) ...[
+                const SizedBox(height: AlstomSpacing.sm),
+                AlstomBanner(
+                  tone: AlstomBannerTone.warning,
+                  child: Text(lenWarn),
+                ),
+              ],
+              if (sideWarn != null) ...[
+                const SizedBox(height: AlstomSpacing.sm),
+                AlstomBanner(
+                  tone: AlstomBannerTone.warning,
+                  child: Text(sideWarn),
+                ),
+              ],
+              const SizedBox(height: AlstomSpacing.sm),
+              Text(
+                'The permit gets the next number and is logged in the register as opened.',
+                style: tt.bodySmall,
+              ),
+              const SizedBox(height: AlstomSpacing.md),
+              TextField(
+                controller: _whyCtrl,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                  labelText: 'Reason if you return it',
+                ),
+              ),
+              const SizedBox(height: AlstomSpacing.lg),
+              Wrap(
+                spacing: AlstomSpacing.md,
+                runSpacing: AlstomSpacing.sm,
+                children: [
+                  if (!limitReached)
+                    ElevatedButton(
+                      onPressed: () async {
+                        if (clashes.isNotEmpty && !_clashChecked) {
+                          return _toast('Confirm you checked the clash');
+                        }
+                        final sign = await ensureSignedForAction(
+                          context: context,
+                          ref: ref,
+                          action: 'issue',
+                        );
+                        if (sign == null) return;
+                        await ctrl.issuePermit(permit: p, sign: sign);
+                      },
+                      child: const Text('Issue and open permit'),
+                    ),
+                  OutlinedButton(
+                    onPressed: () async {
+                      final reason = _whyCtrl.text.trim();
+                      if (reason.isEmpty) return _toast('Write the reason');
+                      final sign = await ensureSignedForAction(
+                        context: context,
+                        ref: ref,
+                        action: 'reject',
+                      );
+                      if (sign == null) return;
+                      await ctrl.reject(permit: p, reason: reason, sign: sign);
+                    },
+                    child: const Text('Return to requester'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ));
+      } else {
+        panels.add(const Padding(
+          padding: EdgeInsets.only(bottom: AlstomSpacing.md),
+          child: AlstomBanner(
+            tone: AlstomBannerTone.warning,
+            child: Text(
+              'Waiting for ENR approval of the notice before the permit can be issued.',
+            ),
+          ),
+        ));
+      }
+    } else if (eff == 'rejected' && role == PtwRole.req) {
+      panels.add(actionCard(
+        'Revise and resubmit',
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Edit the request fields with the PIC, then sign and send it again from the start.',
+              style: tt.bodySmall,
+            ),
+            const SizedBox(height: AlstomSpacing.md),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: ElevatedButton.icon(
+                onPressed: () => ctrl.startEditReturnedPermit(p),
+                icon: const Icon(Icons.edit_outlined),
+                label: const Text('Edit fields & resubmit'),
+              ),
+            ),
+          ],
+        ),
+      ));
+    } else if (eff == 'suspended' && pm) {
+      panels.add(actionCard(
+        'Decide restart',
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Work restarts only with the approval of the person who stopped the permit '
+              '(${PtwRole.fromCode(p.suspension?.role).label} ${p.suspension?.name ?? ''}) and the Permit Manager.',
+              style: tt.bodySmall,
+            ),
+            CheckboxListTile(
+              value: _restartApproved,
+              onChanged: (v) => setState(() => _restartApproved = v == true),
+              title: Text(
+                'Restart approved by ${p.suspension?.name ?? 'the person who stopped it'}',
+              ),
+              controlAffinity: ListTileControlAffinity.leading,
+              contentPadding: EdgeInsets.zero,
+            ),
+            Wrap(
+              spacing: AlstomSpacing.md,
+              runSpacing: AlstomSpacing.sm,
+              children: [
+                ElevatedButton(
+                  onPressed: () async {
+                    if (!_restartApproved) {
+                      return _toast('Confirm the restart approval');
+                    }
+                    final ok = await ensureSignedForAction(
+                      context: context,
+                      ref: ref,
+                      action: 'resume',
+                    );
+                    if (ok == null) return;
+                    await ctrl.resumePermit(permit: p);
+                  },
+                  child: const Text('Restart work'),
+                ),
+                OutlinedButton(
+                  onPressed: () async {
+                    final sign = await ensureSignedForAction(
+                      context: context,
+                      ref: ref,
+                      action: 'cancel-open',
+                    );
+                    if (sign == null) return;
+                    await ctrl.cancelOpenPermit(
+                      permit: p,
+                      reasonCategory: '',
+                      sign: sign,
+                    );
+                  },
+                  child: const Text('Cancel permit'),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ));
+    } else if (eff == 'closing' && todo != null) {
+      panels.add(actionCard(
+        'Confirm closure',
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              '${p.closure?.result ?? ''}'
+              '${(p.closure?.why ?? '').isNotEmpty ? ' · ${p.closure!.why}' : ''}',
+              style: tt.bodyMedium,
+            ),
+            if (p.type == PermitType.swap)
+              CheckboxListTile(
+                value: _swapHandbackChecked,
+                onChanged: (v) =>
+                    setState(() => _swapHandbackChecked = v == true),
+                title: const Text(
+                  'Area handed back clean, keys returned, condition checked against the photos',
+                ),
+                controlAffinity: ListTileControlAffinity.leading,
+                contentPadding: EdgeInsets.zero,
+              ),
+            const SizedBox(height: AlstomSpacing.md),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: ElevatedButton(
+                onPressed: () async {
+                  if (p.type == PermitType.swap && !_swapHandbackChecked) {
+                    return _toast('Confirm the handback');
+                  }
+                  final sign = await ensureSignedForAction(
+                    context: context,
+                    ref: ref,
+                    action: 'close',
+                  );
+                  if (sign == null) return;
+                  await ctrl.confirmClose(permit: p, sign: sign);
+                },
+                child: const Text('Close permit'),
+              ),
+            ),
+          ],
+        ),
+      ));
+    } else if (const {'open', 'overdue', 'expired', 'cancelled'}.contains(eff)) {
+      final bi = PtwEngine.activeBookIn(p);
+      final needEnr = PtwEngine.needsEnr(p);
+
+      if (bi != null && bi.state == 'requested' && pm) {
+        final bpImg = PtwImageHelper.decodeDataUrl(bi.photoBase64);
+        panels.add(actionCard(
+          'Give go-ahead',
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${bi.pic} asks to enter the track: ${bi.workers} workers, '
+                'KP ${p.strField('kpFrom')} – ${p.strField('kpTo')}'
+                '${bi.blockNo.isNotEmpty ? ', block permit ${bi.blockNo} (${bi.blockPost}), end ${bi.blockEnd}' : ''}.',
+                style: tt.bodyMedium,
+              ),
+              if (bpImg != null) ...[
+                const SizedBox(height: AlstomSpacing.sm),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.memory(bpImg, height: 140, fit: BoxFit.contain),
+                ),
+              ],
+              const SizedBox(height: AlstomSpacing.md),
+              ElevatedButton(
+                onPressed: () async {
+                  final sign = await ensureSignedForAction(
+                    context: context,
+                    ref: ref,
+                    action: 'go',
+                  );
+                  if (sign == null) return;
+                  await ctrl.giveGoAhead(permit: p, sign: sign);
+                },
+                child: const Text('Go-ahead · record time'),
+              ),
+            ],
+          ),
+        ));
+      }
+
+      if (bi != null && bi.state == 'in' && role == PtwRole.pic) {
+        panels.add(actionCard(
+          'Book out',
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Book out BEFORE ${bi.blockEnd.isNotEmpty ? bi.blockEnd : 'the end of work'}.',
+                style: tt.bodySmall,
+              ),
+              CheckboxListTile(
+                value: _trackClear,
+                onChanged: (v) => setState(() => _trackClear = v == true),
+                title: const Text(
+                  'All workers, tools and materials are out; the track is clear and safe',
+                ),
+                controlAffinity: ListTileControlAffinity.leading,
+                contentPadding: EdgeInsets.zero,
+              ),
+              if (needEnr)
+                CheckboxListTile(
+                  value: _bpInformed,
+                  onChanged: (v) => setState(() => _bpInformed = v == true),
+                  title: const Text('Block post informed'),
+                  controlAffinity: ListTileControlAffinity.leading,
+                  contentPadding: EdgeInsets.zero,
+                ),
+              const SizedBox(height: AlstomSpacing.sm),
+              ElevatedButton(
+                onPressed: () async {
+                  if (!_trackClear) {
+                    return _toast('Confirm the track is clear and safe');
+                  }
+                  if (needEnr && !_bpInformed) {
+                    return _toast('Inform the block post first');
+                  }
+                  final ok = await ensureSignedForAction(
+                    context: context,
+                    ref: ref,
+                    action: 'bookout',
+                  );
+                  if (ok == null) return;
+                  await ctrl.bookOut(permit: p);
+                },
+                child: const Text('Book out'),
+              ),
+            ],
+          ),
+        ));
+      }
+
+      if (bi != null && bi.state == 'out' && pm) {
+        panels.add(actionCard(
+          'Record book-out',
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${bi.pic} booked out at ${PtwFormatters.fmtHm(bi.outAt)}'
+                '${bi.late ? ' – after the block end time' : ''}.',
+                style: tt.bodyMedium,
+              ),
+              CheckboxListTile(
+                value: _enrInformed,
+                onChanged: (v) => setState(() => _enrInformed = v == true),
+                title: const Text('ENR informed'),
+                controlAffinity: ListTileControlAffinity.leading,
+                contentPadding: EdgeInsets.zero,
+              ),
+              ElevatedButton(
+                onPressed: () async {
+                  if (needEnr && !_enrInformed) {
+                    return _toast('Tick “ENR informed”');
+                  }
+                  final sign = await ensureSignedForAction(
+                    context: context,
+                    ref: ref,
+                    action: 'pmout',
+                  );
+                  if (sign == null) return;
+                  await ctrl.recordPmBookOut(permit: p, sign: sign);
+                },
+                child: const Text('Record book-out'),
+              ),
+            ],
+          ),
+        ));
+      }
+
+      if (eff == 'open' &&
+          p.type == PermitType.tap &&
+          bi == null &&
+          role == PtwRole.pic) {
+        final bpImg = PtwImageHelper.decodeDataUrl(_bPhoto);
+        panels.add(actionCard(
+          'Book in',
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                needEnr
+                    ? 'Get the cut-line / slackness permit from the block post first, then send its photo.'
+                    : 'Call before entering the track.',
+                style: tt.bodySmall,
+              ),
+              const SizedBox(height: AlstomSpacing.md),
+              TextField(
+                controller: _bPostCtrl,
+                decoration: InputDecoration(
+                  labelText: needEnr ? 'Block post *' : 'Block post',
+                ),
+              ),
+              const SizedBox(height: AlstomSpacing.md),
+              TextField(
+                controller: _bNoCtrl,
+                decoration: InputDecoration(
+                  labelText: needEnr ? 'Block permit No. *' : 'Block permit No.',
+                ),
+              ),
+              const SizedBox(height: AlstomSpacing.md),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _bStartCtrl,
+                      readOnly: true,
+                      onTap: () => _pickTime(_bStartCtrl),
+                      decoration: const InputDecoration(labelText: 'Block start'),
+                    ),
+                  ),
+                  const SizedBox(width: AlstomSpacing.md),
+                  Expanded(
+                    child: TextField(
+                      controller: _bEndCtrl,
+                      readOnly: true,
+                      onTap: () => _pickTime(_bEndCtrl),
+                      decoration: InputDecoration(
+                        labelText: needEnr ? 'Block end *' : 'Block end',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AlstomSpacing.md),
+              TextField(
+                controller: _bWorkersCtrl,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Workers *'),
+              ),
+              const SizedBox(height: AlstomSpacing.md),
+              Row(
+                children: [
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final img = await _pickImage();
+                      if (img != null) setState(() => _bPhoto = img);
+                    },
+                    icon: const Icon(Icons.add_a_photo_outlined, size: 18),
+                    label: Text(
+                      needEnr
+                          ? 'Photo of the block permit *'
+                          : 'Photo of the block permit',
+                    ),
+                  ),
+                  if (bpImg != null) ...[
+                    const SizedBox(width: AlstomSpacing.md),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(8),
+                      child: Image.memory(bpImg, width: 64, height: 48, fit: BoxFit.cover),
+                    ),
+                  ],
+                ],
+              ),
+              CheckboxListTile(
+                value: _lookoutsPos,
+                onChanged: (v) => setState(() => _lookoutsPos = v == true),
+                title: const Text('Lookouts in position'),
+                controlAffinity: ListTileControlAffinity.leading,
+                contentPadding: EdgeInsets.zero,
+              ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: ElevatedButton(
+                  onPressed: () async {
+                    if (needEnr &&
+                        (_bPostCtrl.text.trim().isEmpty ||
+                            _bNoCtrl.text.trim().isEmpty ||
+                            _bEndCtrl.text.trim().isEmpty ||
+                            _bPhoto == null)) {
+                      return _toast(
+                        'Block post, block permit No., end time and photo are needed',
+                      );
+                    }
+                    if (!_lookoutsPos) {
+                      return _toast('Lookouts must be in position');
+                    }
+                    if (_bWorkersCtrl.text.trim().isEmpty) {
+                      return _toast('Enter the number of workers');
+                    }
+                    final ok = await ensureSignedForAction(
+                      context: context,
+                      ref: ref,
+                      action: 'bookin',
+                    );
+                    if (ok == null) return;
+                    await ctrl.requestBookIn(
+                      permit: p,
+                      blockPost: _bPostCtrl.text,
+                      blockNo: _bNoCtrl.text,
+                      blockStart: _bStartCtrl.text,
+                      blockEnd: _bEndCtrl.text,
+                      workers: _bWorkersCtrl.text,
+                      photoBase64: _bPhoto,
+                    );
+                  },
+                  child: const Text('Send book-in'),
+                ),
+              ),
+            ],
+          ),
+        ));
+      }
+
+      if (todo == 'Sign weekly renewal') {
+        panels.add(actionCard(
+          'Weekly renewal',
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Confirms the works, location, team and site conditions are unchanged. Any change needs a new permit.',
+                style: tt.bodySmall,
+              ),
+              if (role == PtwRole.pic) ...[
+                const SizedBox(height: AlstomSpacing.md),
+                TextField(
+                  controller: _renewWorkersCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: 'No. of workers *'),
+                ),
+              ],
+              const SizedBox(height: AlstomSpacing.md),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: ElevatedButton(
+                  onPressed: () async {
+                    if (p.renewals.where((r) => r.pm == null).isEmpty &&
+                        p.renewals.length >= 4) {
+                      return _toast('4 renewals done – a new permit is needed');
+                    }
+                    final sign = await ensureSignedForAction(
+                      context: context,
+                      ref: ref,
+                      action: 'renew',
+                    );
+                    if (sign == null) return;
+                    await ctrl.signWeeklyRenewal(
+                      permit: p,
+                      workers: _renewWorkersCtrl.text,
+                      sign: sign,
+                    );
+                  },
+                  child: const Text('Sign renewal'),
+                ),
+              ),
+            ],
+          ),
+        ));
+      }
+
+      if ((eff == 'open' || eff == 'overdue') &&
+          bi == null &&
+          role == PtwRole.pic) {
+        final condItems = p.conditionItems();
+        panels.add(actionCard(
+          'Request closure',
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              DropdownButtonFormField<String>(
+                initialValue: _closeResult,
+                decoration: const InputDecoration(labelText: 'Result *'),
+                items: const [
+                  DropdownMenuItem(value: 'Completed', child: Text('Completed')),
+                  DropdownMenuItem(
+                    value: 'Not completed / cancelled',
+                    child: Text('Not completed / cancelled'),
+                  ),
+                ],
+                onChanged: (v) {
+                  if (v != null) setState(() => _closeResult = v);
+                },
+              ),
+              const SizedBox(height: AlstomSpacing.md),
+              TextField(
+                controller: _closeWhyCtrl,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                  labelText: 'Reason if not completed',
+                ),
+              ),
+              if (p.type == PermitType.swap) ...[
+                const SizedBox(height: AlstomSpacing.md),
+                Text(
+                  'Part 3 · condition of the area AFTER the work (compare with the photos before).',
+                  style: tt.bodySmall,
+                ),
+                const SizedBox(height: AlstomSpacing.sm),
+                for (var i = 0; i < condItems.length; i++) ...[
+                  TextField(
+                    controller: _condAfterCtrls[i],
+                    decoration: InputDecoration(
+                      labelText:
+                          '${condItems[i].item.isNotEmpty ? condItems[i].item : 'Item ${i + 1}'} · after the work',
+                    ),
+                  ),
+                  const SizedBox(height: AlstomSpacing.sm),
+                  Row(
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: () async {
+                          final img = await _pickImage();
+                          if (img != null) {
+                            setState(() => _condAfterPhotos[i] = img);
+                          }
+                        },
+                        icon: const Icon(Icons.add_a_photo_outlined, size: 18),
+                        label: const Text('Photo after'),
+                      ),
+                      if (PtwImageHelper.decodeDataUrl(_condAfterPhotos[i]) !=
+                          null) ...[
+                        const SizedBox(width: AlstomSpacing.md),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: Image.memory(
+                            PtwImageHelper.decodeDataUrl(_condAfterPhotos[i])!,
+                            width: 64,
+                            height: 48,
+                            fit: BoxFit.cover,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: AlstomSpacing.md),
+                ],
+                DropdownButtonFormField<String>(
+                  initialValue: _closeDamage,
+                  decoration: const InputDecoration(labelText: 'Damage *'),
+                  items: const [
+                    DropdownMenuItem(value: 'No', child: Text('No')),
+                    DropdownMenuItem(
+                      value: 'Yes (see Part 3)',
+                      child: Text('Yes (see Part 3)'),
+                    ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => _closeDamage = v);
+                  },
+                ),
+              ],
+              CheckboxListTile(
+                value: _closeSafe,
+                onChanged: (v) => setState(() => _closeSafe = v == true),
+                title: const Text(
+                  'People, tools and materials removed; area left safe',
+                ),
+                controlAffinity: ListTileControlAffinity.leading,
+                contentPadding: EdgeInsets.zero,
+              ),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton(
+                  onPressed: () async {
+                    if (_closeResult != 'Completed' &&
+                        _closeWhyCtrl.text.trim().isEmpty) {
+                      return _toast('Write the reason');
+                    }
+                    if (!_closeSafe) {
+                      return _toast('Confirm the area is safe');
+                    }
+                    final sign = await ensureSignedForAction(
+                      context: context,
+                      ref: ref,
+                      action: 'closereq',
+                    );
+                    if (sign == null) return;
+                    final updatedCond = <AreaConditionItem>[
+                      for (var i = 0; i < condItems.length; i++)
+                        condItems[i].copyWith(
+                          after: _condAfterCtrls[i].text.trim(),
+                          afterPhotoBase64: _condAfterPhotos[i],
+                        ),
+                    ];
+                    await ctrl.requestClosure(
+                      permit: p,
+                      result: _closeResult,
+                      why: _closeWhyCtrl.text,
+                      damage: p.type == PermitType.swap ? _closeDamage : null,
+                      updatedConditions:
+                          p.type == PermitType.swap ? updatedCond : null,
+                      sign: sign,
+                    );
+                  },
+                  child: const Text('Request closure'),
+                ),
+              ),
+            ],
+          ),
+        ));
+      }
+
+      if ((eff == 'open' || eff == 'overdue') &&
+          (pm ||
+              role == PtwRole.pic ||
+              role == PtwRole.ehs ||
+              role == PtwRole.host)) {
+        panels.add(Padding(
+          padding: const EdgeInsets.only(bottom: AlstomSpacing.lg),
+          child: Card(
+            child: ExpansionTile(
+              title: Text('Stop this permit', style: tt.titleMedium),
+              childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              children: [
+                TextField(
+                  controller: _stopWhyCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(labelText: 'Reason'),
+                ),
+                const SizedBox(height: AlstomSpacing.md),
+                DropdownButtonFormField<String>(
+                  initialValue: _cancelReasonCat.isEmpty ? null : _cancelReasonCat,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Cancellation reason (10.1)',
+                  ),
+                  items: [
+                    for (final c in kCancelReasons)
+                      DropdownMenuItem(value: c, child: Text(c)),
+                  ],
+                  onChanged: (v) => setState(() => _cancelReasonCat = v ?? ''),
+                ),
+                const SizedBox(height: AlstomSpacing.md),
+                Wrap(
+                  spacing: AlstomSpacing.md,
+                  runSpacing: AlstomSpacing.sm,
+                  children: [
+                    if (role != PtwRole.pic)
+                      ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AlstomColors.accessibleRed,
+                        ),
+                        onPressed: () async {
+                          if (_stopWhyCtrl.text.trim().isEmpty) {
+                            return _toast('Write the reason');
+                          }
+                          final sign = await ensureSignedForAction(
+                            context: context,
+                            ref: ref,
+                            action: 'suspend',
+                          );
+                          if (sign == null) return;
+                          await ctrl.suspendPermit(
+                            permit: p,
+                            reason: _stopWhyCtrl.text,
+                            sign: sign,
+                          );
+                        },
+                        child: const Text('Suspend'),
+                      ),
+                    OutlinedButton(
+                      onPressed: () async {
+                        final sign = await ensureSignedForAction(
+                          context: context,
+                          ref: ref,
+                          action: 'cancel-open',
+                        );
+                        if (sign == null) return;
+                        final hadActiveBi = PtwEngine.activeBookIn(p) != null;
+                        await ctrl.cancelOpenPermit(
+                          permit: p,
+                          reasonCategory: _cancelReasonCat,
+                          extraReason: _stopWhyCtrl.text,
+                          sign: sign,
+                        );
+                        if (hadActiveBi && mounted) {
+                          _toast(
+                            'PIC must book out immediately and inform the block post',
+                          );
+                        }
+                      },
+                      child: const Text('Cancel permit'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ));
+      }
+    }
+
+    if (panels.isEmpty && !const {'closed', 'cancelled'}.contains(eff)) {
+      final steps = PtwEngine.routeSteps(p, state.permits);
+      final idx = steps.indexWhere((s) => s.signature == null);
+      panels.add(Padding(
+        padding: const EdgeInsets.only(bottom: AlstomSpacing.md),
+        child: Text(
+          'No action for ${role.label} now.'
+          '${idx >= 0 ? ' Next: ${steps[idx].title}.' : ''}',
+          style: tt.bodySmall,
+        ),
+      ));
+    }
+
+    return panels;
+  }
+
+  Widget _buildLinkedEnrBanner(Permit p, List<Permit> all, PtwController ctrl) {
+    final e = PtwEngine.enrOf(p, all);
+    final req = p.strField('enrReq');
+    return AlstomBanner(
+      tone: AlstomBannerTone.warning,
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 4,
+        children: [
+          Text('$req · ENR Notice '),
+          if (e != null) ...[
+            InkWell(
+              onTap: () => ctrl.selectPermit(e.id, switchToPermitsIfNeeded: true),
+              child: Text(
+                e.number ?? e.displayLabel,
+                style: const TextStyle(
+                  color: AlstomColors.electricBlue,
+                  fontWeight: FontWeight.w700,
+                  decoration: TextDecoration.underline,
+                ),
+              ),
+            ),
+            Text(
+              ' – ${statusMeta(e.status).label}'
+              '${(e.approval?.conditions ?? '').isNotEmpty ? ' · Conditions: ${e.approval!.conditions}' : ''}. ',
+            ),
+          ] else
+            const Text('not prepared yet. '),
+          const Text(
+            'Valid only for the dates and times approved by ENR and the block permit.',
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLinkedTapRow(Permit p, List<Permit> all, PtwController ctrl) {
+    final tp = p.tapId != null
+        ? all.where((x) => x.id == p.tapId).firstOrNull
+        : null;
+    return Row(
+      children: [
+        const Text('Linked TAP: '),
+        if (tp != null)
+          InkWell(
+            onTap: () => ctrl.selectPermit(tp.id, switchToPermitsIfNeeded: true),
+            child: Text(
+              tp.displayLabel,
+              style: const TextStyle(
+                color: AlstomColors.electricBlue,
+                fontWeight: FontWeight.w700,
+                decoration: TextDecoration.underline,
+              ),
+            ),
+          )
+        else
+          const Text('–'),
+      ],
+    );
+  }
+
+  Widget _buildDetailsContent(BuildContext context, Permit p, List<Permit> all) {
+    final f = p.fields;
+    final tt = Theme.of(context).textTheme;
+    final cs = Theme.of(context).colorScheme;
+
+    final sections = <Widget>[];
+    void addHeader(String h) {
+      sections.add(Padding(
+        padding: const EdgeInsets.only(top: 12, bottom: 4),
+        child: Text(
+          h.toUpperCase(),
+          style: tt.labelMedium?.copyWith(
+            color: cs.onSurfaceVariant,
+            letterSpacing: 0.6,
+          ),
+        ),
+      ));
+    }
+
+    void addKv(String label, String value) {
+      if (value.trim().isEmpty) return;
+      sections.add(
+        Container(
+          padding: const EdgeInsets.symmetric(vertical: 7),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: cs.outlineVariant)),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                flex: 2,
+                child: Text(label, style: tt.bodySmall),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                flex: 3,
+                child: Text(value, style: tt.bodyMedium),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (p.type == PermitType.enr) {
+      final tp = p.tapId != null
+          ? all.where((x) => x.id == p.tapId).firstOrNull
+          : null;
+      addKv('Requested', f['requested'] == 'Other' ? 'Other: ${f['requested_o'] ?? ''}' : p.strField('requested'));
+      addKv('Date(s)', p.strField('dates'));
+      addKv('Time', p.strField('times'));
+      final ann = p.strField('announce');
+      addKv(
+        'Train traffic announcement',
+        ann == 'Yes'
+            ? 'Yes – site protocol No. ${p.strField('protocolNo')} · announcement No. ${p.strField('announceNo')}'
+            : (ann == 'No' ? 'No (local coordination, 24 h before)' : ann),
+      );
+      if (tp != null) {
+        addKv('Line / section', tp.strField('line'));
+        addKv('Track', tp.strField('track'));
+        addKv('KP', '${tp.strField('kpFrom')} – ${tp.strField('kpTo')}');
+        addKv('Distance d', tp.strField('dist'));
+      }
+      addKv('Executing company / PIC', '${p.strField('company')} / ${p.strField('pic')}');
+      addKv('Work', p.strField('desc'));
+    } else if (p.type == PermitType.tap) {
+      addKv('Permit', p.strField('kind'));
+      if (p.strField('kind') == 'Permit to Resume') {
+        addKv('Previous permit No.', p.strField('prevNo'));
+      }
+      addKv('Date', PtwFormatters.fmtDateDmy(p.strField('reqDate'), fallback: ''));
+      addHeader('PART 1 · REQUEST');
+      addKv('Company', p.strField('company'));
+      if (p.strField('company') == 'Subcontractor') {
+        addKv('Subcontractor name', p.strField('subName'));
+        addKv('Subcontractor works for', p.strField('workFor'));
+      }
+      addKv('Discipline', p.strField('discipline'));
+      addKv('Requester (name / mobile)', p.strField('requester'));
+      addKv('PIC (name / mobile)', p.strField('pic'));
+      addKv('No. of workers', p.strField('workers'));
+      addKv('No. of lookouts', p.strField('lookouts'));
+      addHeader('Location');
+      addKv('Line / section', p.strField('line'));
+      addKv('Station', p.strField('station'));
+      addKv('Track', p.strField('track'));
+      addKv('From KP', p.strField('kpFrom'));
+      addKv('To KP', p.strField('kpTo'));
+      addKv('Length (m)', p.strField('length'));
+      addKv('Zone', p.strField('zone') == 'Other' ? 'Other: ${p.strField('zone_o')}' : p.strField('zone'));
+      addKv('Distance d from the track', kDistanceLabels[p.strField('dist')] ?? p.strField('dist'));
+      addHeader('Work');
+      addKv('Activity', p.listField('activity').map((x) => x == 'Other' ? 'Other: ${p.strField('activity_o')}' : x).join(', '));
+      addKv('Description of the work', p.strField('desc'));
+      addKv('Equipment & tools', p.strField('equip'));
+      addKv('Date from', PtwFormatters.fmtDateDmy(p.strField('dateFrom'), fallback: ''));
+      addKv('Date to', PtwFormatters.fmtDateDmy(p.strField('dateTo'), fallback: ''));
+      addKv('Time from', p.strField('timeFrom'));
+      addKv('Time to', p.strField('timeTo'));
+      addKv('Shift', p.strField('shift'));
+      addHeader('ENR requirement according to distance d');
+      addKv('ENR requirement', p.strField('enrReq'));
+      addHeader('PART 2 · REFERENCED DOCUMENTS AND PERMITS');
+      addKv('Approved MS – doc. No. / title / rev.', p.strField('ms'));
+      addKv('Approved RA – doc. No. / title / rev.', p.strField('ra'));
+      if (f['workersList'] == true) addKv('Workers list attached', 'Yes');
+      final ehsMap = p.mapField('ehsP');
+      if (ehsMap.isNotEmpty) {
+        addKv('EHS permits', ehsMap.entries.map((e) => e.key == 'Other' ? 'Other: ${e.value}' : '${e.key} No. ${e.value}').join(', '));
+      }
+      addKv('SWAP', p.strField('swapYN'));
+      if (p.strField('swapYN') == 'Yes') addKv('SWAP No.', p.strField('swap'));
+      addKv('Emergency contact', p.strField('emergency'));
+    } else if (p.type == PermitType.gwp) {
+      addHeader('PART 1 · REQUEST');
+      addKv('Company', p.strField('company'));
+      if (p.strField('company') == 'Subcontractor') {
+        addKv('Subcontractor name', p.strField('subName'));
+        addKv('Subcontractor works for', p.strField('workFor'));
+      }
+      addKv('Discipline', p.strField('discipline'));
+      addKv('Requester (name / mobile)', p.strField('requester'));
+      addKv('Date', PtwFormatters.fmtDateDmy(p.strField('reqDate'), fallback: ''));
+      addKv('PIC (name / mobile)', p.strField('pic'));
+      addKv('No. of workers', p.strField('workers'));
+      addKv('Building', p.strField('building'));
+      addKv('Level', p.strField('level'));
+      addKv('Room name / No.', p.strField('room'));
+      addKv('Room owner', p.strField('roomOwner') == 'Other' ? 'Other: ${p.strField('roomOwner_o')}' : p.strField('roomOwner'));
+      addKv('Description of the work', p.strField('desc'));
+      addKv('Equipment & tools', p.strField('equip'));
+      addKv('Date from', PtwFormatters.fmtDateDmy(p.strField('dateFrom'), fallback: ''));
+      addKv('Date to', PtwFormatters.fmtDateDmy(p.strField('dateTo'), fallback: ''));
+      addKv('Time from', p.strField('timeFrom'));
+      addKv('Time to', p.strField('timeTo'));
+      addKv('Shift', p.strField('shift'));
+      addHeader('PART 2 · REFERENCED DOCUMENTS AND PERMITS');
+      addKv('Approved MS – doc. No. / title / rev.', p.strField('ms'));
+      addKv('Approved RA – doc. No. / title / rev.', p.strField('ra'));
+      if (f['workersList'] == true) addKv('Workers list attached', 'Yes');
+      final ehsMap = p.mapField('ehsP');
+      if (ehsMap.isNotEmpty) {
+        addKv('EHS permits', ehsMap.entries.map((e) => e.key == 'Other' ? 'Other: ${e.value}' : '${e.key} No. ${e.value}').join(', '));
+      }
+      addKv('Isolation / LOTO', p.strField('loto'));
+      if (p.strField('loto') == 'Required') addKv('LOTO No.', p.strField('lotoNo'));
+      addKv('SWAP', p.strField('swapYN'));
+      if (p.strField('swapYN') == 'Yes') addKv('SWAP No.', p.strField('swap'));
+      addKv('Emergency contact', p.strField('emergency'));
+    } else if (p.type == PermitType.swap) {
+      addKv('TAP / GWP No.', p.strField('link'));
+      addKv('Date', PtwFormatters.fmtDateDmy(p.strField('reqDate'), fallback: ''));
+      addKv('HOST (owner)', p.strField('host') == 'Other' ? 'Other: ${p.strField('host_o')}' : p.strField('host'));
+      addKv('GUEST', p.strField('company'));
+      if (p.strField('company') == 'Subcontractor') {
+        addKv('Subcontractor name', p.strField('subName'));
+        addKv('Subcontractor works for', p.strField('workFor'));
+      }
+      addHeader('PART 1 · GUEST REQUEST');
+      addKv('Building / location', p.strField('building'));
+      addKv('Room name / No. (or KP)', p.strField('room'));
+      addKv('Guest PIC (name / mobile)', p.strField('pic'));
+      addKv('No. of workers', p.strField('workers'));
+      addKv('Emergency phone', p.strField('emergency'));
+      addKv('Description of the work (tools and method)', p.strField('desc'));
+      addKv('Date from', PtwFormatters.fmtDateDmy(p.strField('dateFrom'), fallback: ''));
+      addKv('Date to', PtwFormatters.fmtDateDmy(p.strField('dateTo'), fallback: ''));
+      addKv('Time from', p.strField('timeFrom'));
+      addKv('Time to', p.strField('timeTo'));
+      addHeader('Hazards');
+      addKv('Hazards', p.listField('hazards').map((x) => x == 'Other' ? 'Other: ${p.strField('hazards_o')}' : x).join(', '));
+      addHeader('PART 3 · AREA CONDITION (with photos)');
+      final condItems = p.conditionItems();
+      if (condItems.isNotEmpty) {
+        addKv(
+          'Condition BEFORE / AFTER',
+          condItems
+              .map((c) => '${c.item.isNotEmpty ? c.item : 'Item'}'
+                  '${c.before.isNotEmpty ? ' – before: ${c.before}' : ''}'
+                  '${(c.after ?? '').isNotEmpty ? ' – after: ${c.after}' : ''}')
+              .join('; '),
+        );
+      }
+      if (p.host != null) {
+        addKv(
+          'Host approval',
+          'Keys handed over'
+              '${p.host!.otherInstructions.isNotEmpty ? ' · ${p.host!.otherInstructions}' : ''}'
+              '${p.host!.hostEhs.isNotEmpty ? ' · Host EHS ${p.host!.hostEhs}' : ''}',
+        );
+      }
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: sections,
+    );
+  }
+
+  Widget _buildEnrResponseCard(Permit p) {
+    final photo = PtwImageHelper.decodeDataUrl(p.approval?.photoBase64);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(AlstomSpacing.lg),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (p.endorse != null)
+              Text(
+                'Resident engineer: ${p.endorse!.name} · ${p.endorse!.date}'
+                '${p.endorse!.why.isNotEmpty ? ' · ${p.endorse!.why}' : ''}',
+              ),
+            if (p.approval != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Track engineering engineer: ${p.approval!.name} · ${p.approval!.date}'
+                '${p.approval!.conditions.isNotEmpty ? ' · ${p.approval!.conditions}' : ''}',
+              ),
+              if (photo != null) ...[
+                const SizedBox(height: 8),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.memory(photo, height: 150, fit: BoxFit.contain),
+                ),
+              ],
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBookInsSection(BuildContext context, Permit p) {
+    final bis = p.bookins;
+    if (bis.isEmpty) {
+      return const Card(
+        child: Padding(
+          padding: EdgeInsets.all(AlstomSpacing.lg),
+          child: Text('No book-in yet.'),
+        ),
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 720) {
+          return Column(
+            children: [
+              for (final b in bis)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: AlstomSpacing.sm),
+                  child: Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(AlstomSpacing.mdPlus),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${PtwFormatters.fmtDateDmy(b.date)} · ${b.blockPost.isNotEmpty ? b.blockPost : '–'} (${b.blockNo.isNotEmpty ? b.blockNo : '–'})',
+                            style: Theme.of(context).textTheme.titleSmall,
+                          ),
+                          const SizedBox(height: 6),
+                          Text('Block: ${b.blockStart} – ${b.blockEnd} · Workers: ${b.workers}'),
+                          Text(
+                            'Book-in: ${PtwFormatters.fmtHm(b.inAt)} · '
+                            'Go-ahead: ${b.go != null ? '${PtwFormatters.fmtHm(b.go!.timestamp)} ${b.go!.name}' : 'waiting'}',
+                          ),
+                          Text(
+                            'Book-out: ${b.outAt != null ? PtwFormatters.fmtHm(b.outAt) : '–'}${b.late ? ' (after block end)' : ''} · '
+                            'Track clear: ${b.clear ? 'Yes' : '–'} · PIC: ${b.pic}',
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          );
+        }
+
+        return Card(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: DataTable(
+              columns: const [
+                DataColumn(label: Text('Date')),
+                DataColumn(label: Text('Block post')),
+                DataColumn(label: Text('Block permit')),
+                DataColumn(label: Text('Block start – end')),
+                DataColumn(label: Text('Book-in')),
+                DataColumn(label: Text('Go-ahead')),
+                DataColumn(label: Text('Workers')),
+                DataColumn(label: Text('Book-out')),
+                DataColumn(label: Text('Track clear')),
+                DataColumn(label: Text('PIC')),
+              ],
+              rows: [
+                for (final b in bis)
+                  DataRow(
+                    cells: [
+                      DataCell(Text(PtwFormatters.fmtDateDmy(b.date))),
+                      DataCell(Text(b.blockPost.isNotEmpty ? b.blockPost : '–')),
+                      DataCell(Text(b.blockNo.isNotEmpty ? b.blockNo : '–')),
+                      DataCell(Text('${b.blockStart} – ${b.blockEnd}')),
+                      DataCell(Text(b.inAt != null ? PtwFormatters.fmtHm(b.inAt) : '–')),
+                      DataCell(Text(b.go != null
+                          ? '${PtwFormatters.fmtHm(b.go!.timestamp)} ${b.go!.name}'
+                          : 'waiting')),
+                      DataCell(Text(b.workers)),
+                      DataCell(Text(
+                        '${b.outAt != null ? PtwFormatters.fmtHm(b.outAt) : '–'}'
+                        '${b.late ? ' (after block end)' : ''}',
+                      )),
+                      DataCell(Text(b.clear ? 'Yes' : '–')),
+                      DataCell(Text(b.pic)),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildRenewalsSection(
+    BuildContext context,
+    Permit p,
+    String eff,
+    DateTime now,
+  ) {
+    final rn = PtwEngine.renewalStatus(p, now);
+    final rs = p.renewals;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Card(
+          child: rs.isEmpty
+              ? const Padding(
+                  padding: EdgeInsets.all(AlstomSpacing.lg),
+                  child: Text('No renewal yet.'),
+                )
+              : SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: DataTable(
+                    columns: const [
+                      DataColumn(label: Text('#')),
+                      DataColumn(label: Text('PIC')),
+                      DataColumn(label: Text('No. of workers')),
+                      DataColumn(label: Text('EHS')),
+                      DataColumn(label: Text('Permit Manager')),
+                    ],
+                    rows: [
+                      for (var i = 0; i < rs.length; i++)
+                        DataRow(
+                          cells: [
+                            DataCell(Text('${i + 1}')),
+                            DataCell(Text(rs[i].pic != null
+                                ? '${rs[i].pic!.name} · ${PtwFormatters.fmtDateTimeShort(rs[i].pic!.timestamp)}'
+                                : '–')),
+                            DataCell(Text(rs[i].workers ?? '–')),
+                            DataCell(Text(rs[i].ehs != null
+                                ? '${rs[i].ehs!.name} · ${PtwFormatters.fmtDateTimeShort(rs[i].ehs!.timestamp)}'
+                                : '–')),
+                            DataCell(Text(rs[i].pm != null
+                                ? '${rs[i].pm!.name} · ${PtwFormatters.fmtDateTimeShort(rs[i].pm!.timestamp)}'
+                                : '–')),
+                          ],
+                        ),
+                    ],
+                  ),
+                ),
+        ),
+        if (rn != null && (eff == 'open' || eff == 'overdue')) ...[
+          const SizedBox(height: 6),
+          Text(
+            'Next renewal due ${PtwFormatters.fmtDateTimeShort(rn.dueMs)} · ${rn.countDoneLabel}',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+extension on RenewalStatusInfo {
+  String get countDoneLabel => '$doneCount of 4 done.';
+}
