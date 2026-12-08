@@ -102,6 +102,7 @@ class BookInRecord {
     required this.state,
     this.pmOut,
     this.photoBase64,
+    this.dailyWindowId,
   });
 
   final String id;
@@ -120,6 +121,7 @@ class BookInRecord {
   final String state; // requested | in | out | done
   final SignatureRecord? pmOut;
   final String? photoBase64;
+  final String? dailyWindowId;
 
   BookInRecord copyWith({
     SignatureRecord? go,
@@ -128,6 +130,7 @@ class BookInRecord {
     bool? late,
     String? state,
     SignatureRecord? pmOut,
+    String? dailyWindowId,
   }) {
     return BookInRecord(
       id: id,
@@ -146,6 +149,7 @@ class BookInRecord {
       state: state ?? this.state,
       pmOut: pmOut ?? this.pmOut,
       photoBase64: photoBase64,
+      dailyWindowId: dailyWindowId ?? this.dailyWindowId,
     );
   }
 
@@ -166,6 +170,7 @@ class BookInRecord {
         'state': state,
         if (pmOut != null) 'pmOut': pmOut!.toJson(),
         if (photoBase64 != null) 'photo': photoBase64,
+        if (dailyWindowId != null) 'dwId': dailyWindowId,
       };
 
   factory BookInRecord.fromJson(Map<String, dynamic> json) {
@@ -190,6 +195,167 @@ class BookInRecord {
           ? SignatureRecord.fromJson(json['pmOut'] as Map<String, dynamic>)
           : null,
       photoBase64: json['photo'] as String?,
+      dailyWindowId: json['dwId'] as String?,
+    );
+  }
+}
+
+/// Daily track access / cut-line / slackness execution window under an ENR TAP.
+class DailyEnrWindow {
+  const DailyEnrWindow({
+    required this.id,
+    required this.date,
+    required this.plannedStart,
+    required this.plannedEnd,
+    required this.requestType,
+    required this.status,
+    this.confirmedStart = '',
+    this.confirmedEnd = '',
+    this.blockPost = '',
+    this.blockNo = '',
+    this.blockPhotoBase64,
+    this.requestedAt,
+    this.confirmedAt,
+    this.handbackAt,
+    this.handbackTime = '',
+    this.handbackNote = '',
+    this.cancelReason = '',
+    this.requestedBy,
+    this.confirmedBy,
+    this.handbackPic,
+    this.handbackPm,
+  });
+
+  final String id;
+  final String date; // YYYY-MM-DD anchored to start date
+  final String plannedStart;
+  final String plannedEnd;
+  final String requestType; // Cut line | Slackness 8 km/h | Slackness 30 km/h
+  // planned | requested | confirmed | active | handed-back | cancelled-enr | not-used
+  final String status;
+  final String confirmedStart;
+  final String confirmedEnd;
+  final String blockPost;
+  final String blockNo;
+  final String? blockPhotoBase64;
+  final int? requestedAt;
+  final int? confirmedAt;
+  final int? handbackAt;
+  final String handbackTime;
+  final String handbackNote;
+  final String cancelReason;
+  final SignatureRecord? requestedBy;
+  final SignatureRecord? confirmedBy;
+  final SignatureRecord? handbackPic;
+  final SignatureRecord? handbackPm;
+
+  String get effectiveStart =>
+      confirmedStart.isNotEmpty ? confirmedStart : plannedStart;
+
+  String get effectiveEnd =>
+      confirmedEnd.isNotEmpty ? confirmedEnd : plannedEnd;
+
+  DailyEnrWindow copyWith({
+    String? plannedStart,
+    String? plannedEnd,
+    String? requestType,
+    String? status,
+    String? confirmedStart,
+    String? confirmedEnd,
+    String? blockPost,
+    String? blockNo,
+    String? blockPhotoBase64,
+    int? requestedAt,
+    int? confirmedAt,
+    int? handbackAt,
+    String? handbackTime,
+    String? handbackNote,
+    String? cancelReason,
+    SignatureRecord? requestedBy,
+    SignatureRecord? confirmedBy,
+    SignatureRecord? handbackPic,
+    SignatureRecord? handbackPm,
+  }) {
+    return DailyEnrWindow(
+      id: id,
+      date: date,
+      plannedStart: plannedStart ?? this.plannedStart,
+      plannedEnd: plannedEnd ?? this.plannedEnd,
+      requestType: requestType ?? this.requestType,
+      status: status ?? this.status,
+      confirmedStart: confirmedStart ?? this.confirmedStart,
+      confirmedEnd: confirmedEnd ?? this.confirmedEnd,
+      blockPost: blockPost ?? this.blockPost,
+      blockNo: blockNo ?? this.blockNo,
+      blockPhotoBase64: blockPhotoBase64 ?? this.blockPhotoBase64,
+      requestedAt: requestedAt ?? this.requestedAt,
+      confirmedAt: confirmedAt ?? this.confirmedAt,
+      handbackAt: handbackAt ?? this.handbackAt,
+      handbackTime: handbackTime ?? this.handbackTime,
+      handbackNote: handbackNote ?? this.handbackNote,
+      cancelReason: cancelReason ?? this.cancelReason,
+      requestedBy: requestedBy ?? this.requestedBy,
+      confirmedBy: confirmedBy ?? this.confirmedBy,
+      handbackPic: handbackPic ?? this.handbackPic,
+      handbackPm: handbackPm ?? this.handbackPm,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'date': date,
+        'ps': plannedStart,
+        'pe': plannedEnd,
+        'req': requestType,
+        'st': status,
+        if (confirmedStart.isNotEmpty) 'cs': confirmedStart,
+        if (confirmedEnd.isNotEmpty) 'ce': confirmedEnd,
+        if (blockPost.isNotEmpty) 'bp': blockPost,
+        if (blockNo.isNotEmpty) 'bn': blockNo,
+        if (blockPhotoBase64 != null) 'bph': blockPhotoBase64,
+        if (requestedAt != null) 'ra': requestedAt,
+        if (confirmedAt != null) 'ca': confirmedAt,
+        if (handbackAt != null) 'ha': handbackAt,
+        if (handbackTime.isNotEmpty) 'ht': handbackTime,
+        if (handbackNote.isNotEmpty) 'hn': handbackNote,
+        if (cancelReason.isNotEmpty) 'cr': cancelReason,
+        if (requestedBy != null) 'rb': requestedBy!.toJson(),
+        if (confirmedBy != null) 'cb': confirmedBy!.toJson(),
+        if (handbackPic != null) 'hp': handbackPic!.toJson(),
+        if (handbackPm != null) 'hpm': handbackPm!.toJson(),
+      };
+
+  factory DailyEnrWindow.fromJson(Map<String, dynamic> json) {
+    return DailyEnrWindow(
+      id: (json['id'] ?? '').toString(),
+      date: (json['date'] ?? '').toString(),
+      plannedStart: (json['ps'] ?? '').toString(),
+      plannedEnd: (json['pe'] ?? '').toString(),
+      requestType: (json['req'] ?? '').toString(),
+      status: (json['st'] ?? 'planned').toString(),
+      confirmedStart: (json['cs'] ?? '').toString(),
+      confirmedEnd: (json['ce'] ?? '').toString(),
+      blockPost: (json['bp'] ?? '').toString(),
+      blockNo: (json['bn'] ?? '').toString(),
+      blockPhotoBase64: json['bph'] as String?,
+      requestedAt: (json['ra'] as num?)?.toInt(),
+      confirmedAt: (json['ca'] as num?)?.toInt(),
+      handbackAt: (json['ha'] as num?)?.toInt(),
+      handbackTime: (json['ht'] ?? '').toString(),
+      handbackNote: (json['hn'] ?? '').toString(),
+      cancelReason: (json['cr'] ?? '').toString(),
+      requestedBy: json['rb'] is Map<String, dynamic>
+          ? SignatureRecord.fromJson(json['rb'] as Map<String, dynamic>)
+          : null,
+      confirmedBy: json['cb'] is Map<String, dynamic>
+          ? SignatureRecord.fromJson(json['cb'] as Map<String, dynamic>)
+          : null,
+      handbackPic: json['hp'] is Map<String, dynamic>
+          ? SignatureRecord.fromJson(json['hp'] as Map<String, dynamic>)
+          : null,
+      handbackPm: json['hpm'] is Map<String, dynamic>
+          ? SignatureRecord.fromJson(json['hpm'] as Map<String, dynamic>)
+          : null,
     );
   }
 }
@@ -330,6 +496,9 @@ class EnrEndorsement {
     this.why = '',
     this.comments = '',
     this.result = 'Recommended',
+    this.signatureBase64,
+    this.verificationCode,
+    this.channel = 'paper',
   });
 
   final String name;
@@ -338,6 +507,9 @@ class EnrEndorsement {
   final String why;
   final String comments;
   final String result; // Recommended | Returned
+  final String? signatureBase64;
+  final String? verificationCode;
+  final String channel; // paper | qr-portal
 
   Map<String, dynamic> toJson() => {
         'n': name,
@@ -346,6 +518,9 @@ class EnrEndorsement {
         'why': why,
         'comments': comments,
         'res': result,
+        if (signatureBase64 != null) 'sig': signatureBase64,
+        if (verificationCode != null) 'v': verificationCode,
+        if (channel != 'paper') 'ch': channel,
       };
 
   factory EnrEndorsement.fromJson(Map<String, dynamic> json) {
@@ -356,6 +531,9 @@ class EnrEndorsement {
       why: (json['why'] ?? '').toString(),
       comments: (json['comments'] ?? '').toString(),
       result: (json['res'] ?? 'Recommended').toString(),
+      signatureBase64: json['sig'] as String?,
+      verificationCode: json['v'] as String?,
+      channel: (json['ch'] ?? 'paper').toString(),
     );
   }
 }
@@ -369,6 +547,10 @@ class EnrApproval {
     this.conditions = '',
     this.photoBase64,
     this.receivedBy,
+    this.signatureBase64,
+    this.verificationCode,
+    this.enrRefNo,
+    this.channel = 'paper',
   });
 
   final String name;
@@ -378,6 +560,10 @@ class EnrApproval {
   final String conditions;
   final String? photoBase64;
   final SignatureRecord? receivedBy;
+  final String? signatureBase64;
+  final String? verificationCode;
+  final String? enrRefNo;
+  final String channel; // paper | qr-portal
 
   EnrApproval copyWith({SignatureRecord? receivedBy}) {
     return EnrApproval(
@@ -388,6 +574,10 @@ class EnrApproval {
       conditions: conditions,
       photoBase64: photoBase64,
       receivedBy: receivedBy ?? this.receivedBy,
+      signatureBase64: signatureBase64,
+      verificationCode: verificationCode,
+      enrRefNo: enrRefNo,
+      channel: channel,
     );
   }
 
@@ -399,6 +589,10 @@ class EnrApproval {
         'cond': conditions,
         if (photoBase64 != null) 'photo': photoBase64,
         if (receivedBy != null) 'rec': receivedBy!.toJson(),
+        if (signatureBase64 != null) 'sig': signatureBase64,
+        if (verificationCode != null) 'v': verificationCode,
+        if (enrRefNo != null && enrRefNo!.isNotEmpty) 'ref': enrRefNo,
+        if (channel != 'paper') 'ch': channel,
       };
 
   factory EnrApproval.fromJson(Map<String, dynamic> json) {
@@ -412,6 +606,10 @@ class EnrApproval {
       receivedBy: json['rec'] is Map<String, dynamic>
           ? SignatureRecord.fromJson(json['rec'] as Map<String, dynamic>)
           : null,
+      signatureBase64: json['sig'] as String?,
+      verificationCode: json['v'] as String?,
+      enrRefNo: json['ref'] as String?,
+      channel: (json['ch'] ?? 'paper').toString(),
     );
   }
 }
@@ -597,6 +795,7 @@ class Permit {
     required this.fields,
     required this.signatures,
     this.bookins = const [],
+    this.dailyWindows = const [],
     this.renewals = const [],
     this.log = const [],
     this.host,
@@ -621,6 +820,7 @@ class Permit {
   final Map<String, dynamic> fields;
   final Map<String, SignatureRecord> signatures; // keys: req, pic, ehs, host, pm, closed
   final List<BookInRecord> bookins;
+  final List<DailyEnrWindow> dailyWindows;
   final List<RenewalRecord> renewals;
   final List<LogEntry> log;
   final HostApprovalInfo? host;
@@ -639,6 +839,20 @@ class Permit {
     if (v is List) return v.map((e) => e.toString()).toList();
     return const [];
   }
+
+  /// Working ISO weekday numbers (1=Mon .. 7=Sun); defaults Sat–Thu [6,7,1,2,3,4].
+  List<int> workingDays() {
+    final v = fields['workDays'];
+    if (v is List && v.isNotEmpty) {
+      return v
+          .map((e) => int.tryParse(e.toString()))
+          .whereType<int>()
+          .toList();
+    }
+    return const [6, 7, 1, 2, 3, 4];
+  }
+
+  List<String> excludedDates() => listField('excludedDates');
 
   Map<String, String> mapField(String key) {
     final v = fields[key];
@@ -668,6 +882,7 @@ class Permit {
     Map<String, dynamic>? fields,
     Map<String, SignatureRecord>? signatures,
     List<BookInRecord>? bookins,
+    List<DailyEnrWindow>? dailyWindows,
     List<RenewalRecord>? renewals,
     List<LogEntry>? log,
     HostApprovalInfo? host,
@@ -692,6 +907,7 @@ class Permit {
       fields: fields ?? this.fields,
       signatures: signatures ?? this.signatures,
       bookins: bookins ?? this.bookins,
+      dailyWindows: dailyWindows ?? this.dailyWindows,
       renewals: renewals ?? this.renewals,
       log: log ?? this.log,
       host: host ?? this.host,
@@ -718,6 +934,8 @@ class Permit {
         'f': fields,
         'sig': signatures.map((k, v) => MapEntry(k, v.toJson())),
         'bookins': bookins.map((b) => b.toJson()).toList(),
+        if (dailyWindows.isNotEmpty)
+          'dailyWindows': dailyWindows.map((w) => w.toJson()).toList(),
         'renewals': renewals.map((r) => r.toJson()).toList(),
         'log': log.map((l) => l.toJson()).toList(),
         if (host != null) 'host': host!.toJson(),
@@ -756,6 +974,10 @@ class Permit {
       bookins: (json['bookins'] as List<dynamic>? ?? const [])
           .whereType<Map<String, dynamic>>()
           .map(BookInRecord.fromJson)
+          .toList(),
+      dailyWindows: (json['dailyWindows'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(DailyEnrWindow.fromJson)
           .toList(),
       renewals: (json['renewals'] as List<dynamic>? ?? const [])
           .whereType<Map<String, dynamic>>()

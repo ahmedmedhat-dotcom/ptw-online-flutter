@@ -153,5 +153,161 @@ void main() {
       expect(csv.split('\n').first, contains('"Permit No."'));
       expect(csv, contains('CL1-TAP-0001'));
     });
+
+    test('validatePermitDateRange enforces 30 days max duration', () {
+      expect(PtwEngine.validatePermitDateRange('2026-12-01', '2026-12-31'), isNull);
+      expect(PtwEngine.validatePermitDateRange('2026-12-01', '2027-01-01'), isNotNull);
+      expect(PtwEngine.validatePermitDateRange('2026-12-10', '2026-12-09'), isNotNull);
+    });
+
+    test('overnight Daily ENR Window anchors to start date and ends next day', () {
+      final start = PtwEngine.windowStartDateTime('2026-12-08', '23:00')!;
+      final end = PtwEngine.windowEndDateTime('2026-12-08', '23:00', '02:00')!;
+      expect(start, DateTime(2026, 12, 8, 23, 0));
+      expect(end, DateTime(2026, 12, 9, 2, 0));
+      expect(end.difference(start).inHours, 3);
+    });
+
+    test('generateDailyWindows respects working days, excludes Friday and excludedDates', () {
+      // 2026-12-08 is Tue .. 2026-12-12 is Sat (2026-12-11 is Fri)
+      final tap = Permit(
+        id: 't_daily',
+        project: ProjectCode.cl1,
+        type: PermitType.tap,
+        status: 'open',
+        updated: 0,
+        fields: {
+          'enrReq': 'Cut line',
+          'dateFrom': '2026-12-08',
+          'dateTo': '2026-12-12',
+          'timeFrom': '01:00',
+          'timeTo': '04:00',
+          'workDays': [6, 7, 1, 2, 3, 4],
+          'excludedDates': ['2026-12-09'],
+        },
+        signatures: const {},
+      );
+      final windows = PtwEngine.generateDailyWindows(tap, null);
+      expect(windows.map((w) => w.date).toList(), [
+        '2026-12-08',
+        '2026-12-10',
+        '2026-12-12',
+      ]);
+      expect(windows.every((w) => w.plannedStart == '01:00' && w.plannedEnd == '04:00'), isTrue);
+    });
+
+    test('Daily ENR tasks surface at D-1, block book-in when overdue/unconfirmed, and support weekly renewal', () {
+      final tap = Permit(
+        id: 't_enr_flow',
+        project: ProjectCode.cl1,
+        type: PermitType.tap,
+        number: 'CL1-TAP-0099',
+        status: 'open',
+        openedAt: DateTime(2026, 12, 7, 8).millisecondsSinceEpoch,
+        updated: 0,
+        fields: {
+          'enrReq': 'Slackness 8 km/h',
+          'dateFrom': '2026-12-08',
+          'dateTo': '2026-12-10',
+          'timeFrom': '09:00',
+          'timeTo': '12:00',
+        },
+        signatures: const {},
+        dailyWindows: const [
+          DailyEnrWindow(
+            id: 'dw1',
+            date: '2026-12-08',
+            plannedStart: '09:00',
+            plannedEnd: '12:00',
+            requestType: 'Slackness 8 km/h',
+            status: 'planned',
+          ),
+        ],
+      );
+
+      expect(PtwEngine.supportsWeeklyRenewal(tap), isTrue);
+
+      // D-1 trigger within 24h before 2026-12-08 09:00
+      final dMinusOne = DateTime(2026, 12, 7, 10, 0);
+      expect(
+        PtwEngine.todoForRole(tap, PtwRole.pmp, [tap], dMinusOne),
+        contains('Daily ENR'),
+      );
+
+      // Unconfirmed blocks book-in
+      final workMorning = DateTime(2026, 12, 8, 9, 0);
+      expect(PtwEngine.bookInBlockReason(tap, workMorning), isNotNull);
+
+      // Cancelled-by-ENR day is skipped by slackActive
+      final cancelledTap = tap.copyWith(
+        dailyWindows: [
+          tap.dailyWindows.first.copyWith(status: 'cancelled-enr', cancelReason: 'Train delay'),
+        ],
+      );
+      expect(
+        PtwEngine.slackActive('Slackness 8 km/h', ProjectCode.cl1, [cancelledTap], workMorning),
+        isEmpty,
+      );
+
+      // Active past end time triggers OVERDUE and blocks book-in
+      final activeLate = tap.copyWith(
+        dailyWindows: [
+          tap.dailyWindows.first.copyWith(status: 'active'),
+        ],
+      );
+      final afternoon = DateTime(2026, 12, 8, 13, 0);
+      expect(
+        PtwEngine.todoForRole(activeLate, PtwRole.pic, [activeLate], afternoon),
+        startsWith('OVERDUE:'),
+      );
+      expect(PtwEngine.bookInBlockReason(activeLate, afternoon), isNotNull);
+    });
+
+    test('Permit JSON round-trip preserves dailyWindows and portal signatures', () {
+      final orig = Permit(
+        id: 'p_rt',
+        project: ProjectCode.cl1,
+        type: PermitType.enr,
+        number: 'CL1-ENR-0010',
+        status: 'approved',
+        updated: 1700000000000,
+        fields: {'portalToken': 'tok1', 'portalAccessCode': '4321'},
+        signatures: const {},
+        endorse: const EnrEndorsement(
+          name: 'Eng. Res',
+          date: '08/12/2026',
+          timestamp: 1700000000000,
+          signatureBase64: 'data:image/png;base64,AAA',
+          verificationCode: '123ABC',
+          channel: 'qr-portal',
+        ),
+        approval: const EnrApproval(
+          name: 'Eng. Track',
+          date: '08/12/2026',
+          timestamp: 1700000005000,
+          decision: 'Approved',
+          signatureBase64: 'data:image/png;base64,BBB',
+          verificationCode: '456DEF',
+          enrRefNo: 'ENR-REF-99',
+          channel: 'qr-portal',
+        ),
+        dailyWindows: const [
+          DailyEnrWindow(
+            id: 'dw1',
+            date: '2026-12-08',
+            plannedStart: '09:00',
+            plannedEnd: '12:00',
+            requestType: 'Cut line',
+            status: 'handed-back',
+            handbackNote: 'Line handed back',
+          ),
+        ],
+      );
+      final decoded = Permit.fromJson(orig.toJson());
+      expect(decoded.endorse?.channel, 'qr-portal');
+      expect(decoded.endorse?.verificationCode, '123ABC');
+      expect(decoded.approval?.enrRefNo, 'ENR-REF-99');
+      expect(decoded.dailyWindows.single.handbackNote, 'Line handed back');
+    });
   });
 }

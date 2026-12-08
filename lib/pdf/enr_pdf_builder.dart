@@ -6,6 +6,7 @@ import '../core/services/image_compressor.dart';
 import '../core/utils/kp_parser.dart';
 import '../data/models/permit_models.dart';
 import '../domain/ptw_engine.dart';
+import '../ui/widgets/alstom_qr_widget.dart';
 import 'form_shared.dart';
 import 'official_form_styles.dart';
 
@@ -43,6 +44,23 @@ abstract final class EnrPdfBuilder {
     final requested = (f['requested'] ?? '').toString();
     final track = (tf['track'] ?? '').toString();
     final approvedPhoto = PtwImageHelper.decodeDataUrl(ap?.photoBase64);
+    final resSigImg = PtwImageHelper.decodeDataUrl(en?.signatureBase64);
+    final trackSigImg = PtwImageHelper.decodeDataUrl(ap?.signatureBase64);
+    final portalUrl = buildEnrPortalUrl(permit);
+
+    const dayNames = {
+      1: 'Mon',
+      2: 'Tue',
+      3: 'Wed',
+      4: 'Thu',
+      5: 'Fri',
+      6: 'Sat',
+      7: 'Sun',
+    };
+    final workDays = permit.workingDays();
+    final dayLabel = workDays.isNotEmpty
+        ? ' (${workDays.map((d) => dayNames[d] ?? '').where((s) => s.isNotEmpty).join(', ')})'
+        : '';
 
     final linkedTapText = linkedTap?.number ??
         (linkedTap?.ref != null
@@ -85,10 +103,52 @@ abstract final class EnrPdfBuilder {
             ),
             PdfFormShared.gridRow([
               (
-                12,
-                pw.Text(
-                  'To: Mr. ENR Resident Engineer',
-                  style: OfficialFormStyles.baseText(size: 7.8),
+                9,
+                pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text(
+                      'To: Mr. ENR Resident Engineer',
+                      style: OfficialFormStyles.baseText(size: 7.8),
+                    ),
+                    pw.SizedBox(height: 2),
+                    pw.Text(
+                      'Scan QR to review and sign via External ENR Portal (no account needed).',
+                      style: OfficialFormStyles.smallText(italic: true),
+                    ),
+                  ],
+                ),
+                null,
+              ),
+              (
+                3,
+                pw.Row(
+                  mainAxisAlignment: pw.MainAxisAlignment.end,
+                  crossAxisAlignment: pw.CrossAxisAlignment.center,
+                  children: [
+                    pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.end,
+                      children: [
+                        pw.Text(
+                          'ENR Portal QR',
+                          style: OfficialFormStyles.smallText(bold: true),
+                        ),
+                        if (permit.strField('portalAccessCode').isNotEmpty)
+                          pw.Text(
+                            'PIN: ${permit.strField('portalAccessCode')}',
+                            style: OfficialFormStyles.smallText(),
+                          ),
+                      ],
+                    ),
+                    pw.SizedBox(width: 4),
+                    pw.BarcodeWidget(
+                      barcode: pw.Barcode.qrCode(),
+                      data: portalUrl,
+                      width: 34,
+                      height: 34,
+                      drawText: false,
+                    ),
+                  ],
                 ),
                 null,
               ),
@@ -161,17 +221,15 @@ abstract final class EnrPdfBuilder {
             PdfFormShared.gridRow([
               (2, pw.Text('Date(s):', style: OfficialFormStyles.baseText(size: 7.8)), null),
               (
-                4,
+                5,
                 pw.Text(
-                  (f['dates'] ?? '').toString().isNotEmpty
-                      ? f['dates'].toString()
-                      : '${PtwFormatters.fmtDateDmy(f['dateFrom']?.toString())} – ${PtwFormatters.fmtDateDmy(f['dateTo']?.toString())}',
-                  style: OfficialFormStyles.valueText(size: 7.8),
+                  '${(f['dates'] ?? '').toString().isNotEmpty ? f['dates'].toString() : '${PtwFormatters.fmtDateDmy(f['dateFrom']?.toString())} – ${PtwFormatters.fmtDateDmy(f['dateTo']?.toString())}'}$dayLabel',
+                  style: OfficialFormStyles.valueText(size: 7.5),
                 ),
                 null,
               ),
               (2, pw.Text('Time from – to:', style: OfficialFormStyles.baseText(size: 7.8)), null),
-              (4, pw.Text(f['times']?.toString() ?? '', style: OfficialFormStyles.valueText(size: 7.8)), null),
+              (3, pw.Text(f['times']?.toString() ?? '', style: OfficialFormStyles.valueText(size: 7.8)), null),
             ]),
             PdfFormShared.gridRow([
               (
@@ -247,22 +305,38 @@ abstract final class EnrPdfBuilder {
             PdfFormShared.gridRow([
               (
                 12,
-                pw.RichText(
-                  text: pw.TextSpan(
-                    style: OfficialFormStyles.baseText(size: 7.8),
-                    children: [
-                      const pw.TextSpan(text: 'ENR resident engineer (name / sign / date): '),
-                      if (en != null) ...[
-                        PdfFormShared.valSpan(
-                          '${en.name} · ${en.date.isNotEmpty ? en.date : PtwFormatters.fmtEpochDmy(en.timestamp)}',
-                        ),
-                        pw.TextSpan(
-                          text: ' (signed on paper, recorded in the app)',
+                pw.Wrap(
+                  spacing: 4,
+                  runSpacing: 2,
+                  crossAxisAlignment: pw.WrapCrossAlignment.center,
+                  children: [
+                    pw.Text(
+                      'ENR resident engineer (name / sign / date): ',
+                      style: OfficialFormStyles.baseText(size: 7.8),
+                    ),
+                    if (en != null) ...[
+                      pw.Text(
+                        '${en.name} · ${en.date.isNotEmpty ? en.date : PtwFormatters.fmtEpochDmy(en.timestamp)}',
+                        style: OfficialFormStyles.valueText(size: 7.8),
+                      ),
+                      if (resSigImg != null) ...[
+                        pw.Image(pw.MemoryImage(resSigImg), height: 14),
+                        if ((en.verificationCode ?? '').isNotEmpty)
+                          pw.Text(
+                            '#${en.verificationCode}',
+                            style: OfficialFormStyles.verifyText(),
+                          ),
+                        pw.Text(
+                          '(signed via ENR portal)',
                           style: OfficialFormStyles.smallText(italic: true),
                         ),
-                      ],
+                      ] else
+                        pw.Text(
+                          '(signed on paper, recorded in the app)',
+                          style: OfficialFormStyles.smallText(italic: true),
+                        ),
                     ],
-                  ),
+                  ],
                 ),
                 null,
               ),
@@ -301,11 +375,35 @@ abstract final class EnrPdfBuilder {
             PdfFormShared.gridRow([
               (
                 6,
-                PdfFormShared.labelValue(
-                  'Track engineering engineer (name / sign / date): ',
-                  ap != null
-                      ? '${ap.name} · ${ap.date.isNotEmpty ? ap.date : PtwFormatters.fmtEpochDmy(ap.timestamp)}'
-                      : '',
+                pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text(
+                      'Track engineering engineer (name / sign / date):',
+                      style: OfficialFormStyles.baseText(size: 7.6),
+                    ),
+                    if (ap != null)
+                      pw.Wrap(
+                        spacing: 4,
+                        runSpacing: 2,
+                        crossAxisAlignment: pw.WrapCrossAlignment.center,
+                        children: [
+                          pw.Text(
+                            '${ap.name} · ${ap.date.isNotEmpty ? ap.date : PtwFormatters.fmtEpochDmy(ap.timestamp)}'
+                            '${(ap.enrRefNo ?? '').isNotEmpty ? ' · Ref ${ap.enrRefNo}' : ''}',
+                            style: OfficialFormStyles.valueText(size: 7.4),
+                          ),
+                          if (trackSigImg != null) ...[
+                            pw.Image(pw.MemoryImage(trackSigImg), height: 14),
+                            if ((ap.verificationCode ?? '').isNotEmpty)
+                              pw.Text(
+                                '#${ap.verificationCode}',
+                                style: OfficialFormStyles.verifyText(),
+                              ),
+                          ],
+                        ],
+                      ),
+                  ],
                 ),
                 null,
               ),
@@ -319,12 +417,17 @@ abstract final class EnrPdfBuilder {
                       style: OfficialFormStyles.baseText(size: 7.6),
                     ),
                     if (ap?.receivedBy != null)
-                      PdfFormShared.nsdWidget(ap!.receivedBy),
+                      PdfFormShared.nsdWidget(ap!.receivedBy)
+                    else if (ap != null && ap.channel == 'qr-portal')
+                      pw.Text(
+                        'Verified digitally via ENR Portal',
+                        style: OfficialFormStyles.smallText(italic: true),
+                      ),
                   ],
                 ),
                 null,
               ),
-            ], height: 28),
+            ], height: 30),
             pw.Container(
               width: double.infinity,
               decoration: pw.BoxDecoration(

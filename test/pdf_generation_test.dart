@@ -138,8 +138,28 @@ void main() {
     );
     expect(String.fromCharCodes(swapBytes.take(4)), '%PDF');
 
-    // 5. ENR Notice
-    final enr = permits.firstWhere((p) => p.id == 's2');
+    // 5. ENR Notice (both sample and QR-portal digitally signed)
+    final enr = permits.firstWhere((p) => p.id == 's2').copyWith(
+      endorse: const EnrEndorsement(
+        name: 'Eng. S. Mahmoud',
+        date: '08/12/2026',
+        timestamp: 1700000000000,
+        signatureBase64: _tinyPngDataUrl,
+        verificationCode: 'ABC123',
+        channel: 'qr-portal',
+      ),
+      approval: const EnrApproval(
+        name: 'Eng. T. Hassan',
+        date: '08/12/2026',
+        timestamp: 1700000500000,
+        decision: 'Approved with conditions',
+        conditions: '08:00-14:00 only',
+        enrRefNo: 'ENR-2026-88',
+        signatureBase64: _tinyPngDataUrl,
+        verificationCode: 'DEF456',
+        channel: 'qr-portal',
+      ),
+    );
     final enrBytes = await PtwPdfService.buildPermitPdfBytes(
       permit: enr,
       allPermits: permits,

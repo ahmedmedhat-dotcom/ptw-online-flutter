@@ -32,6 +32,9 @@ class PtwState {
     this.activeTab = PtwTab.tasks,
     this.selectedPermitId,
     this.editingPermitId,
+    this.draftTemplateType,
+    this.draftTemplateFields,
+    this.draftTemplateKey,
     this.newType = PermitType.tap,
     this.searchQuery = '',
     this.typeFilter,
@@ -47,6 +50,9 @@ class PtwState {
   final PtwTab activeTab;
   final String? selectedPermitId;
   final String? editingPermitId;
+  final PermitType? draftTemplateType;
+  final Map<String, dynamic>? draftTemplateFields;
+  final String? draftTemplateKey;
   final PermitType newType;
   final String searchQuery;
   final PermitType? typeFilter;
@@ -85,6 +91,10 @@ class PtwState {
     bool clearSelected = false,
     String? editingPermitId,
     bool clearEditing = false,
+    PermitType? draftTemplateType,
+    Map<String, dynamic>? draftTemplateFields,
+    String? draftTemplateKey,
+    bool clearDraftTemplate = false,
     PermitType? newType,
     String? searchQuery,
     PermitType? typeFilter,
@@ -103,6 +113,15 @@ class PtwState {
           clearSelected ? null : (selectedPermitId ?? this.selectedPermitId),
       editingPermitId:
           clearEditing ? null : (editingPermitId ?? this.editingPermitId),
+      draftTemplateType: clearDraftTemplate
+          ? null
+          : (draftTemplateType ?? this.draftTemplateType),
+      draftTemplateFields: clearDraftTemplate
+          ? null
+          : (draftTemplateFields ?? this.draftTemplateFields),
+      draftTemplateKey: clearDraftTemplate
+          ? null
+          : (draftTemplateKey ?? this.draftTemplateKey),
       newType: newType ?? this.newType,
       searchQuery: searchQuery ?? this.searchQuery,
       typeFilter:
@@ -146,6 +165,7 @@ class PtwController extends StateNotifier<PtwState> {
       project: project,
       clearSelected: true,
       clearEditing: true,
+      clearDraftTemplate: true,
     );
   }
 
@@ -165,6 +185,7 @@ class PtwController extends StateNotifier<PtwState> {
       activeTab: tab,
       clearSelected: true,
       clearEditing: tab != PtwTab.newRequest,
+      clearDraftTemplate: tab != PtwTab.newRequest,
     );
   }
 
@@ -184,7 +205,10 @@ class PtwController extends StateNotifier<PtwState> {
 
   void setNewType(PermitType type) {
     if (type == PermitType.enr) return;
-    state = state.copyWith(newType: type);
+    state = state.copyWith(
+      newType: type,
+      clearDraftTemplate: true,
+    );
   }
 
   void setSearchQuery(String q) {
@@ -205,7 +229,46 @@ class PtwController extends StateNotifier<PtwState> {
   void startEditReturnedPermit(Permit permit) {
     state = state.copyWith(
       editingPermitId: permit.id,
+      clearDraftTemplate: true,
       newType: permit.type,
+      activeTab: PtwTab.newRequest,
+    );
+  }
+
+  /// Copies scope/location/MS/RA/ENR fields from [source] starting after its end date (clamped to 30 days).
+  void startContinueAsNewPermit(Permit source) {
+    final nowDate = DateTime.now();
+    final todayUtc = DateTime.utc(nowDate.year, nowDate.month, nowDate.day);
+    final oldFrom = PtwEngine.parseIsoUtc(source.strField('dateFrom'));
+    final oldTo = PtwEngine.parseIsoUtc(source.strField('dateTo'));
+    var span = (oldFrom != null && oldTo != null)
+        ? oldTo.difference(oldFrom).inDays
+        : 7;
+    if (span < 0) span = 7;
+    if (span > PtwEngine.maxPermitDays) span = PtwEngine.maxPermitDays;
+
+    var nextFrom = oldTo != null
+        ? oldTo.add(const Duration(days: 1))
+        : todayUtc;
+    if (nextFrom.isBefore(todayUtc)) {
+      nextFrom = todayUtc;
+    }
+    final nextTo = nextFrom.add(Duration(days: span));
+
+    final copied = Map<String, dynamic>.from(source.fields)
+      ..['kind'] = 'New permit'
+      ..remove('prevNo')
+      ..['reqDate'] = PtwFormatters.isoDate(nowDate)
+      ..['dateFrom'] = PtwFormatters.isoDate(nextFrom)
+      ..['dateTo'] = PtwFormatters.isoDate(nextTo)
+      ..['continuedFrom'] = source.number ?? source.displayLabel;
+
+    state = state.copyWith(
+      clearEditing: true,
+      draftTemplateType: source.type,
+      draftTemplateFields: copied,
+      draftTemplateKey: '${source.id}_${DateTime.now().millisecondsSinceEpoch}',
+      newType: source.type,
       activeTab: PtwTab.newRequest,
     );
   }
@@ -308,6 +371,7 @@ class PtwController extends StateNotifier<PtwState> {
       selectedPermitId: p.id,
       activeTab: PtwTab.permits,
       clearEditing: true,
+      clearDraftTemplate: true,
     );
     return p;
   }
@@ -422,6 +486,8 @@ class PtwController extends StateNotifier<PtwState> {
     final dt = (enrFormFields['dateTo'] ?? '').toString();
     final tf = (enrFormFields['timeFrom'] ?? '').toString();
     final tt = (enrFormFields['timeTo'] ?? '').toString();
+    final portalToken = PtwHashUtils.h53('$number|$now|${tap.id}');
+    final pinNum = (int.tryParse(PtwHashUtils.h53(portalToken).substring(0, 4), radix: 36) ?? 4829) % 9000 + 1000;
 
     final fields = <String, dynamic>{
       ...enrFormFields,
@@ -430,6 +496,10 @@ class PtwController extends StateNotifier<PtwState> {
       'dates': '${PtwFormatters.fmtDateDmy(df)} – ${PtwFormatters.fmtDateDmy(dt)}',
       'times': '${tf.isNotEmpty ? tf : '–'} – ${tt.isNotEmpty ? tt : '–'}',
       'desc': tap.strField('desc'),
+      'workDays': tap.workingDays(),
+      if (tap.excludedDates().isNotEmpty) 'excludedDates': tap.excludedDates(),
+      'portalToken': portalToken,
+      'portalAccessCode': '$pinNum',
     };
 
     final enrSig =
@@ -467,29 +537,45 @@ class PtwController extends StateNotifier<PtwState> {
     required String comments,
     required bool isReturn,
     String returnReason = '',
+    String? signatureBase64,
+    String channel = 'paper',
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
+    final cleanName = residentEngineerName.trim();
+    final vCode = (channel == 'qr-portal' && signatureBase64 != null)
+        ? PtwHashUtils.verificationCode(
+            formFields: enr.fields,
+            signerName: cleanName,
+            signerRole: 'ENR',
+            timestampMs: now,
+          )
+        : null;
     final endorse = EnrEndorsement(
-      name: residentEngineerName.trim(),
+      name: cleanName,
       date: PtwFormatters.fmtDateDmy(dateIso, fallback: ''),
       timestamp: now,
       why: returnReason.trim(),
       comments: comments.trim(),
       result: isReturn ? 'Returned' : 'Recommended',
+      signatureBase64: signatureBase64,
+      verificationCode: vCode,
+      channel: channel,
+    );
+    final logRole = channel == 'qr-portal' ? 'ENR' : state.role.code;
+    final logName = channel == 'qr-portal' ? cleanName : state.currentUserName;
+    final logEntry = LogEntry(
+      timestamp: now,
+      role: logRole,
+      name: logName,
+      what: isReturn
+          ? 'ENR Notice returned by resident engineer${channel == 'qr-portal' ? ' (QR Portal)' : ''}'
+          : 'ENR Notice endorsed by resident engineer${channel == 'qr-portal' ? ' (QR Portal)' : ''}',
     );
     final updated = enr.copyWith(
       status: isReturn ? 'returned' : 'enr-endorsed',
       updated: now,
       endorse: endorse,
-      log: [
-        ...enr.log,
-        _logEntry(
-          now,
-          isReturn
-              ? 'ENR Notice returned by resident engineer'
-              : 'ENR Notice endorsed by resident engineer',
-        ),
-      ],
+      log: [...enr.log, logEntry],
     );
     await _upsertPermits([updated]);
   }
@@ -500,6 +586,7 @@ class PtwController extends StateNotifier<PtwState> {
     required String dateIso,
     required String decision,
     required String conditions,
+    String? enrRefNo,
     String? photoBase64,
     required HandSignResult sign,
   }) async {
@@ -512,8 +599,10 @@ class PtwController extends StateNotifier<PtwState> {
       timestamp: now,
       decision: decision,
       conditions: conditions.trim(),
+      enrRefNo: enrRefNo?.trim(),
       photoBase64: photoBase64,
       receivedBy: recSig,
+      channel: 'paper',
     );
     final updated = enr.copyWith(
       status: decision == 'Rejected' ? 'enr-rejected' : 'approved',
@@ -524,6 +613,52 @@ class PtwController extends StateNotifier<PtwState> {
         _logEntry(
           now,
           'ENR Notice ${decision.toLowerCase()} by track engineering',
+        ),
+      ],
+    );
+    await _upsertPermits([updated]);
+  }
+
+  /// External QR/Link Portal approval by ENR Track Engineering Engineer (no Alstom login required).
+  Future<void> approveEnrExternal({
+    required Permit enr,
+    required String engineerName,
+    required String dateIso,
+    required String decision,
+    required String conditions,
+    String? enrRefNo,
+    required String signatureBase64,
+  }) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final cleanName = engineerName.trim();
+    final vCode = PtwHashUtils.verificationCode(
+      formFields: enr.fields,
+      signerName: cleanName,
+      signerRole: 'ENR',
+      timestampMs: now,
+    );
+    final approval = EnrApproval(
+      name: cleanName,
+      date: PtwFormatters.fmtDateDmy(dateIso, fallback: ''),
+      timestamp: now,
+      decision: decision,
+      conditions: conditions.trim(),
+      enrRefNo: enrRefNo?.trim(),
+      signatureBase64: signatureBase64,
+      verificationCode: vCode,
+      channel: 'qr-portal',
+    );
+    final updated = enr.copyWith(
+      status: decision == 'Rejected' ? 'enr-rejected' : 'approved',
+      updated: now,
+      approval: approval,
+      log: [
+        ...enr.log,
+        LogEntry(
+          timestamp: now,
+          role: 'ENR',
+          name: cleanName,
+          what: 'ENR Notice ${decision.toLowerCase()} by track engineering (QR Portal #$vCode)',
         ),
       ],
     );
@@ -545,13 +680,145 @@ class PtwController extends StateNotifier<PtwState> {
     final sigs = Map<String, SignatureRecord>.from(permit.signatures)
       ..['pm'] = sig;
 
+    final masterEnr = PtwEngine.enrOf(permit, state.permits);
+    final daily = PtwEngine.needsEnr(permit)
+        ? PtwEngine.generateDailyWindows(permit, masterEnr)
+        : permit.dailyWindows;
+
     final updated = permit.copyWith(
       number: number,
       status: 'open',
       openedAt: now,
       updated: now,
       signatures: sigs,
-      log: [...permit.log, _logEntry(now, 'Opened · $number issued')],
+      dailyWindows: daily,
+      log: [
+        ...permit.log,
+        _logEntry(
+          now,
+          daily.isNotEmpty
+              ? 'Opened · $number issued (${daily.length} daily ENR windows scheduled)'
+              : 'Opened · $number issued',
+        ),
+      ],
+    );
+    await _upsertPermits([updated]);
+  }
+
+  Future<void> requestDailyWindow({
+    required Permit tap,
+    required String windowId,
+    required HandSignResult sign,
+  }) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final sig =
+        _buildStampedSig(formFields: tap.fields, sign: sign, timestamp: now);
+    DailyEnrWindow? target;
+    final updatedWindows = tap.dailyWindows.map((w) {
+      if (w.id == windowId) {
+        target = w;
+        return w.copyWith(
+          status: 'requested',
+          requestedAt: now,
+          requestedBy: sig,
+        );
+      }
+      return w;
+    }).toList();
+    if (target == null) return;
+
+    final updated = tap.copyWith(
+      updated: now,
+      dailyWindows: updatedWindows,
+      log: [
+        ...tap.log,
+        _logEntry(
+          now,
+          'Daily ENR window ${PtwFormatters.fmtDateDmy(target!.date)} (${target!.plannedStart}–${target!.plannedEnd}) requested',
+        ),
+      ],
+    );
+    await _upsertPermits([updated]);
+  }
+
+  Future<void> confirmDailyWindow({
+    required Permit tap,
+    required String windowId,
+    required String confirmedStart,
+    required String confirmedEnd,
+    String blockPost = '',
+    String blockNo = '',
+    String? photoBase64,
+    required HandSignResult sign,
+  }) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final sig =
+        _buildStampedSig(formFields: tap.fields, sign: sign, timestamp: now);
+    DailyEnrWindow? target;
+    final updatedWindows = tap.dailyWindows.map((w) {
+      if (w.id == windowId) {
+        target = w;
+        return w.copyWith(
+          status: 'confirmed',
+          confirmedStart: confirmedStart.trim(),
+          confirmedEnd: confirmedEnd.trim(),
+          blockPost: blockPost.trim(),
+          blockNo: blockNo.trim(),
+          blockPhotoBase64: photoBase64 ?? w.blockPhotoBase64,
+          confirmedAt: now,
+          confirmedBy: sig,
+        );
+      }
+      return w;
+    }).toList();
+    if (target == null) return;
+
+    final updated = tap.copyWith(
+      updated: now,
+      dailyWindows: updatedWindows,
+      log: [
+        ...tap.log,
+        _logEntry(
+          now,
+          'Daily ENR window ${PtwFormatters.fmtDateDmy(target!.date)} confirmed (${confirmedStart.trim()}–${confirmedEnd.trim()})',
+        ),
+      ],
+    );
+    await _upsertPermits([updated]);
+  }
+
+  Future<void> cancelOrSkipDailyWindow({
+    required Permit tap,
+    required String windowId,
+    required bool cancelledByEnr,
+    required String reason,
+  }) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final nextStatus = cancelledByEnr ? 'cancelled-enr' : 'not-used';
+    DailyEnrWindow? target;
+    final updatedWindows = tap.dailyWindows.map((w) {
+      if (w.id == windowId) {
+        target = w;
+        return w.copyWith(
+          status: nextStatus,
+          cancelReason: reason.trim(),
+        );
+      }
+      return w;
+    }).toList();
+    if (target == null) return;
+
+    final label = cancelledByEnr ? 'Cancelled by ENR' : 'Not used (Contractor)';
+    final updated = tap.copyWith(
+      updated: now,
+      dailyWindows: updatedWindows,
+      log: [
+        ...tap.log,
+        _logEntry(
+          now,
+          'Daily ENR window ${PtwFormatters.fmtDateDmy(target!.date)} marked $label: ${reason.trim()}',
+        ),
+      ],
     );
     await _upsertPermits([updated]);
   }
@@ -564,8 +831,11 @@ class PtwController extends StateNotifier<PtwState> {
     required String blockEnd,
     required String workers,
     String? photoBase64,
+    String? dailyWindowId,
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
+    final matchedWindowId = dailyWindowId ??
+        PtwEngine.currentConfirmedDailyWindow(permit, DateTime.now())?.id;
     final rec = BookInRecord(
       id: PtwFormatters.generateUid(),
       date: PtwFormatters.isoDate(),
@@ -578,6 +848,7 @@ class PtwController extends StateNotifier<PtwState> {
       inAt: now,
       state: 'requested',
       photoBase64: photoBase64,
+      dailyWindowId: matchedWindowId,
     );
     final updated = permit.copyWith(
       updated: now,
@@ -594,28 +865,57 @@ class PtwController extends StateNotifier<PtwState> {
     final now = DateTime.now().millisecondsSinceEpoch;
     final sig =
         _buildStampedSig(formFields: permit.fields, sign: sign, timestamp: now);
+    String? linkedWinId;
     final updatedBookins = permit.bookins.map((b) {
       if (b.state != 'done' && b.state == 'requested') {
+        linkedWinId ??= b.dailyWindowId;
         return b.copyWith(go: sig, state: 'in');
       }
       return b;
     }).toList();
 
+    final targetDate = PtwFormatters.isoDate(DateTime.now());
+    final updatedWindows = permit.dailyWindows.map((w) {
+      final isMatch = (linkedWinId != null && w.id == linkedWinId) ||
+          (linkedWinId == null && w.status == 'confirmed' && w.date == targetDate);
+      if (isMatch) {
+        return w.copyWith(status: 'active');
+      }
+      return w;
+    }).toList();
+
     final updated = permit.copyWith(
       updated: now,
       bookins: updatedBookins,
+      dailyWindows: updatedWindows,
       log: [...permit.log, _logEntry(now, 'Go-ahead given')],
     );
     await _upsertPermits([updated]);
   }
 
-  Future<void> bookOut({required Permit permit}) async {
-    final now = DateTime.now().millisecondsSinceEpoch;
+  Future<void> bookOut({
+    required Permit permit,
+    String? handbackNote,
+  }) async {
+    final nowDt = DateTime.now();
+    final now = nowDt.millisecondsSinceEpoch;
     var isLate = false;
+    String? linkedWinId;
     final updatedBookins = permit.bookins.map((b) {
       if (b.state == 'in') {
-        isLate = b.blockEnd.isNotEmpty &&
-            PtwFormatters.fmtHm(now).compareTo(b.blockEnd) > 0;
+        linkedWinId ??= b.dailyWindowId;
+        if (b.blockEnd.isNotEmpty) {
+          final endDt = PtwEngine.windowEndDateTime(
+            b.date,
+            b.blockStart.isNotEmpty ? b.blockStart : '00:00',
+            b.blockEnd,
+          );
+          if (endDt != null) {
+            isLate = nowDt.isAfter(endDt);
+          } else {
+            isLate = PtwFormatters.fmtHm(now).compareTo(b.blockEnd) > 0;
+          }
+        }
         return b.copyWith(
           outAt: now,
           clear: true,
@@ -626,12 +926,34 @@ class PtwController extends StateNotifier<PtwState> {
       return b;
     }).toList();
 
+    final noteText = (handbackNote != null && handbackNote.trim().isNotEmpty)
+        ? handbackNote.trim()
+        : (permit.strField('enrReq') == 'Cut line'
+            ? 'Line handed back'
+            : 'Slackness lifted');
+    final hmNow = PtwFormatters.fmtHm(now);
+    final updatedWindows = permit.dailyWindows.map((w) {
+      final isMatch = (linkedWinId != null && w.id == linkedWinId) ||
+          (linkedWinId == null && w.status == 'active');
+      if (isMatch) {
+        return w.copyWith(
+          handbackTime: hmNow,
+          handbackNote: noteText,
+        );
+      }
+      return w;
+    }).toList();
+
     final updated = permit.copyWith(
       updated: now,
       bookins: updatedBookins,
+      dailyWindows: updatedWindows,
       log: [
         ...permit.log,
-        _logEntry(now, 'Booked out${isLate ? ' after the block end time' : ''}'),
+        _logEntry(
+          now,
+          'Booked out ($noteText at $hmNow)${isLate ? ' after the block end time' : ''}',
+        ),
       ],
     );
     await _upsertPermits([updated]);
@@ -644,17 +966,35 @@ class PtwController extends StateNotifier<PtwState> {
     final now = DateTime.now().millisecondsSinceEpoch;
     final sig =
         _buildStampedSig(formFields: permit.fields, sign: sign, timestamp: now);
+    String? linkedWinId;
     final updatedBookins = permit.bookins.map((b) {
       if (b.state == 'out') {
+        linkedWinId ??= b.dailyWindowId;
         return b.copyWith(state: 'done', pmOut: sig);
       }
       return b;
     }).toList();
 
+    final updatedWindows = permit.dailyWindows.map((w) {
+      final isMatch = (linkedWinId != null && w.id == linkedWinId) ||
+          (linkedWinId == null && w.status == 'active');
+      if (isMatch) {
+        return w.copyWith(
+          status: 'handed-back',
+          handbackAt: now,
+          handbackTime:
+              w.handbackTime.isNotEmpty ? w.handbackTime : PtwFormatters.fmtHm(now),
+          handbackPm: sig,
+        );
+      }
+      return w;
+    }).toList();
+
     final updated = permit.copyWith(
       updated: now,
       bookins: updatedBookins,
-      log: [...permit.log, _logEntry(now, 'Book-out recorded')],
+      dailyWindows: updatedWindows,
+      log: [...permit.log, _logEntry(now, 'Book-out & line handback recorded')],
     );
     await _upsertPermits([updated]);
   }
@@ -742,11 +1082,24 @@ class PtwController extends StateNotifier<PtwState> {
     final sigs = Map<String, SignatureRecord>.from(permit.signatures)
       ..['closed'] = sig;
 
+    final updatedWindows = permit.dailyWindows.map((w) {
+      if (w.status == 'planned' ||
+          w.status == 'requested' ||
+          w.status == 'confirmed') {
+        return w.copyWith(
+          status: 'not-used',
+          cancelReason: 'Permit closed',
+        );
+      }
+      return w;
+    }).toList();
+
     final updated = permit.copyWith(
       status: 'closed',
       closedAt: now,
       updated: now,
       signatures: sigs,
+      dailyWindows: updatedWindows,
       log: [...permit.log, _logEntry(now, 'Closed')],
     );
     await _upsertPermits([updated]);

@@ -34,6 +34,7 @@ class RouteStep {
 /// clash detection, ENR rules, weekly renewals, and signature requirements.
 abstract final class PtwEngine {
   static const int dayMs = 86400000;
+  static const int maxPermitDays = 30;
 
   static const Set<String> signActs = {
     'submit',
@@ -42,6 +43,9 @@ abstract final class PtwEngine {
     'resubmit',
     'enr-create',
     'enr-approve',
+    'daily-enr-request',
+    'daily-enr-confirm',
+    'daily-handback',
     'issue',
     'go',
     'pmout',
@@ -112,6 +116,46 @@ abstract final class PtwEngine {
   static bool isRoutine(Permit p) =>
       p.type == PermitType.gwp || (p.type == PermitType.tap && !needsEnr(p));
 
+  /// User decision #3: Weekly renewal applies to GWP and ALL TAPs (including ENR TAPs).
+  static bool supportsWeeklyRenewal(Permit p) =>
+      p.type == PermitType.gwp || p.type == PermitType.tap;
+
+  /// Parses `YYYY-MM-DD` strictly in UTC midnight to avoid DST day-count drift.
+  static DateTime? parseIsoUtc(String? iso) {
+    if (iso == null) return null;
+    final parts = iso.trim().split('-');
+    if (parts.length != 3) return null;
+    final y = int.tryParse(parts[0]);
+    final m = int.tryParse(parts[1]);
+    final d = int.tryParse(parts[2]);
+    if (y == null || m == null || d == null) return null;
+    final dt = DateTime.utc(y, m, d);
+    if (dt.year != y || dt.month != m || dt.day != d) return null;
+    return dt;
+  }
+
+  /// Exact difference in days (`dateTo - dateFrom`).
+  static int? permitDurationDays(String? dateFromIso, String? dateToIso) {
+    final from = parseIsoUtc(dateFromIso);
+    final to = parseIsoUtc(dateToIso);
+    if (from == null || to == null) return null;
+    return to.difference(from).inDays;
+  }
+
+  /// Enforces the exact 30-day hard cap across all permit types.
+  static String? validatePermitDateRange(
+    String? dateFromIso,
+    String? dateToIso,
+  ) {
+    final days = permitDurationDays(dateFromIso, dateToIso);
+    if (days == null) return 'Select Date from and Date to';
+    if (days < 0) return 'Date to is before Date from';
+    if (days > maxPermitDays) {
+      return 'Maximum permit duration is 1 month (30 days). Split the work into a new permit.';
+    }
+    return null;
+  }
+
   static int? _endOfIsoDate(String? iso) {
     if (iso == null || iso.trim().isEmpty) return null;
     final parsed = DateTime.tryParse('${iso.trim()}T23:59:59');
@@ -123,16 +167,13 @@ abstract final class PtwEngine {
     final dateTo = p.strField('dateTo').isNotEmpty
         ? p.strField('dateTo')
         : PtwFormatters.isoDate(now);
-    final e = _endOfIsoDate(dateTo) ?? (p.openedAt! + 30 * dayMs);
-    if (isRoutine(p)) {
-      final cap = p.openedAt! + 30 * dayMs;
-      return cap < e ? cap : e;
-    }
-    return e;
+    final cap = p.openedAt! + maxPermitDays * dayMs;
+    final e = _endOfIsoDate(dateTo) ?? cap;
+    return cap < e ? cap : e;
   }
 
   static RenewalStatusInfo? renewalStatus(Permit p, DateTime now) {
-    if (!isRoutine(p) || p.openedAt == null) return null;
+    if (!supportsWeeklyRenewal(p) || p.openedAt == null) return null;
     final done = p.renewals.where((r) => r.pm != null).toList();
     final base = done.isNotEmpty ? done.last.pm!.timestamp : p.openedAt!;
     final dueMs = base + 7 * dayMs;
@@ -172,6 +213,193 @@ abstract final class PtwEngine {
     return null;
   }
 
+  static (int, int)? _parseHm(String? hm) {
+    final s = (hm ?? '').trim();
+    final parts = s.split(':');
+    if (parts.length != 2) return null;
+    final h = int.tryParse(parts[0]);
+    final m = int.tryParse(parts[1]);
+    if (h == null || m == null || h < 0 || h > 23 || m < 0 || m > 59) {
+      return null;
+    }
+    return (h, m);
+  }
+
+  /// Local start DateTime for an execution window anchored to [isoDate].
+  static DateTime? windowStartDateTime(String isoDate, String hm) {
+    final u = parseIsoUtc(isoDate);
+    if (u == null) return null;
+    final parsed = _parseHm(hm) ?? (8, 0);
+    return DateTime(u.year, u.month, u.day, parsed.$1, parsed.$2);
+  }
+
+  /// Local end DateTime anchored to [isoDate]; adds +1 day for overnight windows (e.g. 23:00-02:00).
+  static DateTime? windowEndDateTime(
+    String isoDate,
+    String startHm,
+    String endHm,
+  ) {
+    final u = parseIsoUtc(isoDate);
+    if (u == null) return null;
+    final start = _parseHm(startHm) ?? (8, 0);
+    final end = _parseHm(endHm) ?? (14, 0);
+    final startMin = start.$1 * 60 + start.$2;
+    final endMin = end.$1 * 60 + end.$2;
+    final baseEnd = DateTime(u.year, u.month, u.day, end.$1, end.$2);
+    if (endMin <= startMin) {
+      return baseEnd.add(const Duration(days: 1));
+    }
+    return baseEnd;
+  }
+
+  /// Computes scheduled working dates in `[dateFromIso..dateToIso]` matching [workDays] and excluding [excludedDates].
+  static List<String> computeScheduledWorkDates(
+    String dateFromIso,
+    String dateToIso,
+    List<int> workDays,
+    List<String> excludedDates,
+  ) {
+    final from = parseIsoUtc(dateFromIso);
+    final to = parseIsoUtc(dateToIso);
+    if (from == null || to == null || to.isBefore(from)) return const [];
+    final allowed = workDays.isEmpty
+        ? const {6, 7, 1, 2, 3, 4}
+        : workDays.toSet();
+    final excluded = excludedDates.toSet();
+    final total = to.difference(from).inDays;
+    final limit = total > maxPermitDays ? maxPermitDays : total;
+    final out = <String>[];
+    for (var i = 0; i <= limit; i++) {
+      final d = from.add(Duration(days: i));
+      final iso =
+          '${d.year}-${PtwFormatters.pad2(d.month)}-${PtwFormatters.pad2(d.day)}';
+      if (allowed.contains(d.weekday) && !excluded.contains(iso)) {
+        out.add(iso);
+      }
+    }
+    return out;
+  }
+
+  /// Generates planned Daily ENR Windows for an issued ENR TAP.
+  static List<DailyEnrWindow> generateDailyWindows(
+    Permit tap,
+    Permit? masterEnr,
+  ) {
+    if (!needsEnr(tap)) return const [];
+    final df = (masterEnr?.strField('dateFrom').isNotEmpty ?? false)
+        ? masterEnr!.strField('dateFrom')
+        : tap.strField('dateFrom');
+    final dt = (masterEnr?.strField('dateTo').isNotEmpty ?? false)
+        ? masterEnr!.strField('dateTo')
+        : tap.strField('dateTo');
+    final tfRaw = (masterEnr?.strField('timeFrom').isNotEmpty ?? false)
+        ? masterEnr!.strField('timeFrom')
+        : tap.strField('timeFrom');
+    final ttRaw = (masterEnr?.strField('timeTo').isNotEmpty ?? false)
+        ? masterEnr!.strField('timeTo')
+        : tap.strField('timeTo');
+    final tf = tfRaw.isNotEmpty ? tfRaw : '08:00';
+    final tt = ttRaw.isNotEmpty ? ttRaw : '14:00';
+    final reqType = (masterEnr?.strField('requested').isNotEmpty ?? false)
+        ? masterEnr!.strField('requested')
+        : tap.strField('enrReq');
+
+    final dates = computeScheduledWorkDates(
+      df,
+      dt,
+      tap.workingDays(),
+      tap.excludedDates(),
+    );
+    return [
+      for (var i = 0; i < dates.length; i++)
+        DailyEnrWindow(
+          id: 'dw_${tap.id}_${i + 1}',
+          date: dates[i],
+          plannedStart: tf,
+          plannedEnd: tt,
+          requestType: reqType,
+          status: 'planned',
+        ),
+    ];
+  }
+
+  /// D-1 rule (24h before window start): surfaces task to Permit Manager when window enters the 24h preparation horizon.
+  static bool isWindowD1Actionable(DailyEnrWindow w, DateTime now) {
+    if (w.status != 'planned' && w.status != 'requested') return false;
+    final start = windowStartDateTime(w.date, w.effectiveStart);
+    final end = windowEndDateTime(w.date, w.effectiveStart, w.effectiveEnd);
+    if (start == null || end == null) return false;
+    final d1Trigger = start.subtract(const Duration(hours: 24));
+    return !now.isBefore(d1Trigger) && !now.isAfter(end);
+  }
+
+  static bool isWindowOverdueHandback(DailyEnrWindow w, DateTime now) {
+    if (w.status != 'active') return false;
+    final end = windowEndDateTime(w.date, w.effectiveStart, w.effectiveEnd);
+    if (end == null) return false;
+    return now.isAfter(end);
+  }
+
+  static DailyEnrWindow? overdueDailyWindow(Permit tap, DateTime now) {
+    final todayStr = PtwFormatters.isoDate(now);
+    for (final w in tap.dailyWindows) {
+      if (isWindowOverdueHandback(w, now)) return w;
+      if (w.status == 'active' && w.date.compareTo(todayStr) < 0) return w;
+    }
+    return null;
+  }
+
+  static DailyEnrWindow? nextPmActionableDailyWindow(Permit tap, DateTime now) {
+    for (final w in tap.dailyWindows) {
+      if (isWindowD1Actionable(w, now)) return w;
+    }
+    return null;
+  }
+
+  static DailyEnrWindow? currentConfirmedDailyWindow(Permit tap, DateTime now) {
+    final todayStr = PtwFormatters.isoDate(now);
+    final yesterdayStr =
+        PtwFormatters.isoDate(now.subtract(const Duration(days: 1)));
+    for (final w in tap.dailyWindows) {
+      if (w.status != 'confirmed') continue;
+      if (w.date != todayStr && w.date != yesterdayStr) continue;
+      final end = windowEndDateTime(w.date, w.effectiveStart, w.effectiveEnd);
+      if (end == null) continue;
+      if (!now.isAfter(end)) return w;
+    }
+    return null;
+  }
+
+  static String? bookInBlockReason(Permit tap, DateTime now) {
+    if (!needsEnr(tap) || tap.dailyWindows.isEmpty) return null;
+    final ov = overdueDailyWindow(tap, now);
+    if (ov != null) {
+      return 'Previous daily window (${PtwFormatters.fmtDateDmy(ov.date)}) has no line handback recorded. Close it before opening a new shift.';
+    }
+    final activeConfirmed = currentConfirmedDailyWindow(tap, now);
+    if (activeConfirmed == null) {
+      return 'No confirmed Daily ENR Window for today. Permit Manager must confirm the daily window first.';
+    }
+    final start = windowStartDateTime(
+      activeConfirmed.date,
+      activeConfirmed.effectiveStart,
+    );
+    if (start != null &&
+        now.isBefore(start.subtract(const Duration(minutes: 30)))) {
+      return 'Daily ENR Window (${activeConfirmed.effectiveStart}–${activeConfirmed.effectiveEnd}) has not started yet (book-in opens 30 min before start).';
+    }
+    return null;
+  }
+
+  static String? closureBlockReason(Permit tap, DateTime now) {
+    for (final w in tap.dailyWindows) {
+      if (w.status == 'active') {
+        return 'Record line handback / lift slackness for active daily window (${PtwFormatters.fmtDateDmy(w.date)}) before closing the permit.';
+      }
+    }
+    return null;
+  }
+
   static List<Permit> slackActive(
     String enrReq,
     ProjectCode project,
@@ -186,8 +414,34 @@ abstract final class PtwEngine {
       if (!const {'open', 'overdue', 'suspended'}.contains(eff)) return false;
       final df = p.strField('dateFrom');
       final dt = p.strField('dateTo');
-      return df.compareTo(todayStr) <= 0 && dt.compareTo(todayStr) >= 0;
+      if (df.compareTo(todayStr) > 0 || dt.compareTo(todayStr) < 0) {
+        return false;
+      }
+      if (p.dailyWindows.isNotEmpty) {
+        final todayWin = p.dailyWindows.where((w) => w.date == todayStr).firstOrNull;
+        if (todayWin == null ||
+            todayWin.status == 'cancelled-enr' ||
+            todayWin.status == 'not-used') {
+          return false;
+        }
+      }
+      return true;
     }).toList();
+  }
+
+  static Set<String> _effectiveActiveDates(Permit tap) {
+    if (tap.dailyWindows.isNotEmpty) {
+      return tap.dailyWindows
+          .where((w) => w.status != 'cancelled-enr' && w.status != 'not-used')
+          .map((w) => w.date)
+          .toSet();
+    }
+    return computeScheduledWorkDates(
+      tap.strField('dateFrom'),
+      tap.strField('dateTo'),
+      tap.workingDays(),
+      tap.excludedDates(),
+    ).toSet();
   }
 
   static List<Permit> findClashes(
@@ -215,6 +469,7 @@ abstract final class PtwEngine {
       final pKpB = PtwFormatters.parseKpMeters(p.strField('kpTo'));
       final pMin = pKpA < pKpB ? pKpA : pKpB;
       final pMax = pKpA > pKpB ? pKpA : pKpB;
+      final pDates = _effectiveActiveDates(p);
 
       return candidates.where((x) {
         if (x.type != PermitType.tap) return false;
@@ -226,7 +481,14 @@ abstract final class PtwEngine {
         final xKpB = PtwFormatters.parseKpMeters(x.strField('kpTo'));
         final xMin = xKpA < xKpB ? xKpA : xKpB;
         final xMax = xKpA > xKpB ? xKpA : xKpB;
-        return xMin <= pMax && xMax >= pMin;
+        if (!(xMin <= pMax && xMax >= pMin)) return false;
+        if (pDates.isNotEmpty) {
+          final xDates = _effectiveActiveDates(x);
+          if (xDates.isNotEmpty && pDates.intersection(xDates).isEmpty) {
+            return false;
+          }
+        }
+        return true;
       }).toList();
     }
 
@@ -338,6 +600,20 @@ abstract final class PtwEngine {
       return role == closer ? 'Confirm closure' : null;
     }
 
+    if (p.type == PermitType.tap &&
+        needsEnr(p) &&
+        (s == 'open' || s == 'overdue')) {
+      final ov = overdueDailyWindow(p, now);
+      if (ov != null) {
+        if (role == PtwRole.pic) {
+          return 'OVERDUE: Hand back line (${PtwFormatters.fmtDateDmy(ov.date)})';
+        }
+        if (role == pm) {
+          return 'OVERDUE: Daily window unclosed (${PtwFormatters.fmtDateDmy(ov.date)})';
+        }
+      }
+    }
+
     final bi = activeBookIn(p);
     if (bi != null) {
       if (bi.state == 'requested') {
@@ -350,6 +626,23 @@ abstract final class PtwEngine {
       }
       if (bi.state == 'out') {
         return role == pm ? 'Record book-out' : null;
+      }
+    }
+
+    if (p.type == PermitType.tap &&
+        needsEnr(p) &&
+        (s == 'open' || s == 'overdue')) {
+      if (role == pm) {
+        final dw = nextPmActionableDailyWindow(p, now);
+        if (dw != null) {
+          return 'Daily ENR ${PtwFormatters.fmtDateDmy(dw.date)} (${dw.plannedStart}–${dw.plannedEnd}): ${dw.status == 'planned' ? 'Request' : 'Confirm'}';
+        }
+      }
+      if (role == PtwRole.pic && bi == null) {
+        final cw = currentConfirmedDailyWindow(p, now);
+        if (cw != null) {
+          return 'Book in · window ${cw.effectiveStart}–${cw.effectiveEnd}';
+        }
       }
     }
 

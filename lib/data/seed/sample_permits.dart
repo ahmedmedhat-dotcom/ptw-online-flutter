@@ -1,5 +1,6 @@
 import '../../core/config/ptw_config.dart';
 import '../../core/utils/kp_parser.dart';
+import '../../domain/ptw_engine.dart';
 import '../models/permit_models.dart';
 
 /// Exact 7 sample permits in CL1 matching `sample(now)` in `01_App/index.html`.
@@ -26,6 +27,45 @@ List<Permit> buildSamplePermits([DateTime? nowOverride]) {
 
   final enrFrom = ds(-2);
   final enrTo = ds(5);
+  final todayIso = ds(0);
+  final yesterdayIso = ds(-1);
+  const defaultWorkDays = [6, 7, 1, 2, 3, 4];
+  final s1Dates = PtwEngine.computeScheduledWorkDates(
+    enrFrom,
+    enrTo,
+    defaultWorkDays,
+    const [],
+  );
+  final s1Windows = <DailyEnrWindow>[
+    for (var i = 0; i < s1Dates.length; i++)
+      () {
+        final dateIso = s1Dates[i];
+        final isPast = dateIso.compareTo(todayIso) < 0;
+        final isToday = dateIso == todayIso;
+        final isYesterday = dateIso == yesterdayIso;
+        return DailyEnrWindow(
+          id: 'dw_s1_${i + 1}',
+          date: dateIso,
+          plannedStart: '08:00',
+          plannedEnd: '14:00',
+          requestType: 'Slackness 30 km/h',
+          status: isPast ? 'handed-back' : (isToday ? 'active' : 'planned'),
+          confirmedStart: (isPast || isToday) ? '08:00' : '',
+          confirmedEnd: (isPast || isToday) ? '14:00' : '',
+          blockPost: (isPast || isToday) ? 'Block 12' : '',
+          blockNo: isYesterday ? 'BP-2231' : (isToday ? 'BP-2240' : ''),
+          requestedAt: (isPast || isToday) ? d(-2, 16) : null,
+          confirmedAt: (isPast || isToday) ? d(-1, 17) : null,
+          handbackAt: isPast ? d(-1, 13, 45) : null,
+          handbackTime: isPast ? '13:40' : '',
+          handbackNote: isPast ? 'Slackness lifted' : '',
+        );
+      }(),
+  ];
+  final b1WinId =
+      s1Windows.where((w) => w.date == yesterdayIso).firstOrNull?.id;
+  final b2WinId =
+      s1Windows.where((w) => w.date == todayIso).firstOrNull?.id;
 
   return [
     Permit(
@@ -63,6 +103,7 @@ List<Permit> buildSamplePermits([DateTime? nowOverride]) {
         'dateTo': enrTo,
         'timeFrom': '08:00',
         'timeTo': '14:00',
+        'workDays': defaultWorkDays,
         'shift': 'Day',
         'ms': 'CL1-RME-MS-012 rev B',
         'ra': 'CL1-RME-RA-012 rev B',
@@ -94,6 +135,7 @@ List<Permit> buildSamplePermits([DateTime? nowOverride]) {
           late: false,
           state: 'done',
           pmOut: g('M. Adel', 'PMP', d(-1, 13, 45)),
+          dailyWindowId: b1WinId,
         ),
         BookInRecord(
           id: 'b2',
@@ -107,8 +149,10 @@ List<Permit> buildSamplePermits([DateTime? nowOverride]) {
           inAt: d(0, 8, 4),
           go: g('M. Adel', 'PMP', d(0, 8, 10)),
           state: 'in',
+          dailyWindowId: b2WinId,
         ),
       ],
+      dailyWindows: s1Windows,
       log: [
         log(d(-5, 10), 'REQ', 'K. Fathy', 'Request submitted'),
         log(d(-5, 12), 'PIC', 'A. Samir', 'Checked by PIC'),
@@ -139,6 +183,9 @@ List<Permit> buildSamplePermits([DateTime? nowOverride]) {
             '${PtwFormatters.fmtDateDmy(enrFrom)} – ${PtwFormatters.fmtDateDmy(enrTo)}',
         'times': '08:00 – 14:00',
         'announce': 'No',
+        'workDays': defaultWorkDays,
+        'portalToken': 'sample-cl1-enr-0001',
+        'portalAccessCode': '4829',
         'desc': 'Trench and cable laying along the UP track',
       },
       signatures: {

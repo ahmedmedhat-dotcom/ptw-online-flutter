@@ -21,8 +21,10 @@ class NewRequestScreen extends ConsumerStatefulWidget {
 class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
   final _scrollController = ScrollController();
   String? _loadedEditingId;
+  String? _loadedDraftKey;
   PermitType? _loadedType;
   ProjectCode? _loadedProject;
+  String _continuedFrom = '';
 
   // Common controllers & field state
   final Map<String, TextEditingController> _tc = {};
@@ -40,6 +42,8 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
   String _hostOwner = '';
   bool _workersList = false;
 
+  final Set<int> _workDays = {6, 7, 1, 2, 3, 4};
+  final Set<String> _excludedDates = {};
   final Set<String> _activities = {};
   final Set<String> _hazards = {};
   final Map<String, TextEditingController> _ehsPermitNums = {};
@@ -78,13 +82,15 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
 
   void _syncInitialValues(PtwState state) {
     final editing = state.editingPermit;
-    final activeType = editing?.type ?? state.newType;
+    final activeType = editing?.type ?? state.draftTemplateType ?? state.newType;
     final changed = _loadedEditingId != editing?.id ||
+        _loadedDraftKey != state.draftTemplateKey ||
         _loadedType != activeType ||
         _loadedProject != state.project;
 
     if (!changed) return;
     _loadedEditingId = editing?.id;
+    _loadedDraftKey = state.draftTemplateKey;
     _loadedType = activeType;
     _loadedProject = state.project;
     _errors.clear();
@@ -98,14 +104,19 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
     _ehsPermitsChecked.clear();
     _activities.clear();
     _hazards.clear();
+    _workDays
+      ..clear()
+      ..addAll(const [6, 7, 1, 2, 3, 4]);
+    _excludedDates.clear();
     for (var i = 0; i < 3; i++) {
       _condItem[i].clear();
       _condBefore[i].clear();
       _condPhoto[i] = null;
     }
 
-    final f = editing?.fields ?? <String, dynamic>{};
+    final f = editing?.fields ?? state.draftTemplateFields ?? <String, dynamic>{};
     final today = PtwFormatters.isoDate();
+    _continuedFrom = (f['continuedFrom'] ?? '').toString();
 
     _kind = (f['kind'] ?? 'New permit').toString();
     _company = (f['company'] ?? '').toString();
@@ -158,6 +169,20 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
     _ctrl('room', (f['room'] ?? '').toString());
     _ctrl('link', (f['link'] ?? '').toString());
 
+    if (f['workDays'] is List && (f['workDays'] as List).isNotEmpty) {
+      _workDays
+        ..clear()
+        ..addAll(
+          (f['workDays'] as List)
+              .map((e) => int.tryParse(e.toString()))
+              .whereType<int>(),
+        );
+    }
+    if (f['excludedDates'] is List) {
+      _excludedDates.addAll(
+        (f['excludedDates'] as List).map((e) => e.toString()),
+      );
+    }
     if (f['activity'] is List) {
       _activities.addAll((f['activity'] as List).map((e) => e.toString()));
     }
@@ -195,17 +220,39 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
   }
 
   Future<void> _pickDate(String key) async {
-    final cur = DateTime.tryParse(_ctrl(key).text) ?? DateTime.now();
+    var first = DateTime(2024);
+    var last = DateTime(2032);
+    if (key == 'dateTo') {
+      final fromUtc = PtwEngine.parseIsoUtc(_ctrl('dateFrom').text);
+      if (fromUtc != null) {
+        first = DateTime(fromUtc.year, fromUtc.month, fromUtc.day);
+        last = first.add(const Duration(days: PtwEngine.maxPermitDays));
+      }
+    }
+    var cur = DateTime.tryParse(_ctrl(key).text) ?? DateTime.now();
+    if (cur.isBefore(first)) cur = first;
+    if (cur.isAfter(last)) cur = last;
+
     final picked = await showDatePicker(
       context: context,
       initialDate: cur,
-      firstDate: DateTime(2024),
-      lastDate: DateTime(2032),
+      firstDate: first,
+      lastDate: last,
     );
     if (picked != null) {
       setState(() {
         _ctrl(key).text = PtwFormatters.isoDate(picked);
         _errors.remove(key);
+        if (key == 'dateFrom') {
+          final curTo = DateTime.tryParse(_ctrl('dateTo').text);
+          final maxTo = picked.add(const Duration(days: PtwEngine.maxPermitDays));
+          if (curTo == null || curTo.isBefore(picked)) {
+            _ctrl('dateTo').text = PtwFormatters.isoDate(picked);
+          } else if (curTo.isAfter(maxTo)) {
+            _ctrl('dateTo').text = PtwFormatters.isoDate(maxTo);
+          }
+          _errors.remove('dateTo');
+        }
       });
     }
   }
@@ -289,6 +336,10 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
       }
       if (_shift.isEmpty) errs.add('shift');
       if (_enrReq.isEmpty) errs.add('enrReq');
+      if (_enrReq.isNotEmpty && _enrReq != 'None') {
+        if (v('timeFrom').isEmpty) errs.add('timeFrom');
+        if (v('timeTo').isEmpty) errs.add('timeTo');
+      }
       if (v('ms').isEmpty) errs.add('ms');
       if (v('ra').isEmpty) errs.add('ra');
       if (_swapYN == 'Yes' && v('swap').isEmpty) errs.add('swap');
@@ -333,11 +384,30 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
       return null;
     }
 
-    if (v('dateTo').compareTo(v('dateFrom')) < 0) {
+    final rangeErr = PtwEngine.validatePermitDateRange(v('dateFrom'), v('dateTo'));
+    if (rangeErr != null) {
+      setState(() => _errors.add('dateTo'));
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Date to is before Date from')),
+        SnackBar(content: Text(rangeErr)),
       );
       return null;
+    }
+
+    if (type == PermitType.tap && _enrReq.isNotEmpty && _enrReq != 'None') {
+      final workDates = PtwEngine.computeScheduledWorkDates(
+        v('dateFrom'),
+        v('dateTo'),
+        _workDays.toList(),
+        _excludedDates.toList(),
+      );
+      if (workDates.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Select at least one working day within the permit dates'),
+          ),
+        );
+        return null;
+      }
     }
 
     final ehsP = <String, String>{};
@@ -381,6 +451,10 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
         if (v('equip').isNotEmpty) 'equip': v('equip'),
         'shift': _shift,
         'enrReq': _enrReq,
+        if (_enrReq.isNotEmpty && _enrReq != 'None') ...{
+          'workDays': (_workDays.toList()..sort()),
+          if (_excludedDates.isNotEmpty) 'excludedDates': _excludedDates.toList(),
+        },
         'ms': v('ms'),
         'ra': v('ra'),
         'workersList': _workersList,
@@ -526,6 +600,15 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
               ),
+              if (_continuedFrom.isNotEmpty && editing == null) ...[
+                const SizedBox(height: AlstomSpacing.md),
+                AlstomBanner(
+                  tone: AlstomBannerTone.info,
+                  child: Text(
+                    'Continuing work from $_continuedFrom (new permit number; max duration 30 days).',
+                  ),
+                ),
+              ],
               if (editing?.rejection != null) ...[
                 const SizedBox(height: AlstomSpacing.md),
                 AlstomBanner(
@@ -769,12 +852,26 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
                       const SizedBox(height: AlstomSpacing.md),
                       _responsiveTwoCol(
                         _dateField('Date from *', 'dateFrom'),
-                        _dateField('Date to *', 'dateTo'),
+                        _dateField('Date to * (max 30 days)', 'dateTo'),
                       ),
                       const SizedBox(height: AlstomSpacing.md),
                       _responsiveTwoCol(
-                        _timeField('Time from', 'timeFrom'),
-                        _timeField('Time to', 'timeTo'),
+                        _timeField(
+                          activeType == PermitType.tap &&
+                                  _enrReq.isNotEmpty &&
+                                  _enrReq != 'None'
+                              ? 'Daily Time from *'
+                              : 'Time from',
+                          'timeFrom',
+                        ),
+                        _timeField(
+                          activeType == PermitType.tap &&
+                                  _enrReq.isNotEmpty &&
+                                  _enrReq != 'None'
+                              ? 'Daily Time to *'
+                              : 'Time to',
+                          'timeTo',
+                        ),
                       ),
                       if (activeType != PermitType.swap) ...[
                         const SizedBox(height: AlstomSpacing.md),
@@ -799,6 +896,10 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
                           hint:
                               'Set from distance d. The ENR Notice No. and the endorsement date are filled in from the Permit Manager\'s ENR Notice.',
                         ),
+                        if (_enrReq.isNotEmpty && _enrReq != 'None') ...[
+                          const SizedBox(height: AlstomSpacing.md),
+                          _buildWorkDaysSelector(tt, Theme.of(context).colorScheme),
+                        ],
                         if (lenWarn != null) ...[
                           const SizedBox(height: AlstomSpacing.md),
                           AlstomBanner(
@@ -1115,13 +1216,129 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
   }
 
   Widget _timeField(String label, String keyName) {
+    final hasErr = _errors.contains(keyName);
     return TextField(
       controller: _ctrl(keyName),
       readOnly: true,
-      onTap: () => _pickTime(keyName),
+      onTap: () {
+        setState(() => _errors.remove(keyName));
+        _pickTime(keyName);
+      },
       decoration: InputDecoration(
         labelText: label,
         suffixIcon: const Icon(Icons.access_time_outlined, size: 18),
+        errorText: hasErr ? 'Required' : null,
+      ),
+    );
+  }
+
+  Widget _buildWorkDaysSelector(TextTheme tt, ColorScheme cs) {
+    const weekdayChips = [
+      (6, 'Sat'),
+      (7, 'Sun'),
+      (1, 'Mon'),
+      (2, 'Tue'),
+      (3, 'Wed'),
+      (4, 'Thu'),
+      (5, 'Fri'),
+    ];
+    final allDates = PtwEngine.computeScheduledWorkDates(
+      _ctrl('dateFrom').text,
+      _ctrl('dateTo').text,
+      _workDays.toList(),
+      const [],
+    );
+    final activeDates = allDates
+        .where((d) => !_excludedDates.contains(d))
+        .toList();
+
+    return Container(
+      padding: const EdgeInsets.all(AlstomSpacing.md),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(AlstomRadii.card),
+        border: Border.all(color: cs.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Working days & Daily ENR Windows (${activeDates.length} scheduled)',
+            style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Select active days (e.g. uncheck Friday). Overnight windows like 23:00–02:00 count on the start day.',
+            style: tt.bodySmall,
+          ),
+          const SizedBox(height: AlstomSpacing.sm),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final entry in weekdayChips)
+                FilterChip(
+                  label: Text(entry.$2),
+                  selected: _workDays.contains(entry.$1),
+                  selectedColor: AlstomColors.primaryNavy,
+                  checkmarkColor: AlstomColors.white,
+                  labelStyle: tt.bodySmall?.copyWith(
+                    color: _workDays.contains(entry.$1)
+                        ? AlstomColors.white
+                        : cs.onSurface,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  onSelected: (on) {
+                    setState(() {
+                      if (on) {
+                        _workDays.add(entry.$1);
+                      } else {
+                        _workDays.remove(entry.$1);
+                      }
+                    });
+                  },
+                ),
+            ],
+          ),
+          if (allDates.isNotEmpty && allDates.length <= 31) ...[
+            const SizedBox(height: AlstomSpacing.sm),
+            Text(
+              'Tap any specific date to exclude holidays / non-working days:',
+              style: tt.labelSmall,
+            ),
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                for (final d in allDates)
+                  FilterChip(
+                    label: Text(PtwFormatters.fmtDateDmy(d)),
+                    selected: !_excludedDates.contains(d),
+                    selectedColor: AlstomColors.electricBlue,
+                    checkmarkColor: AlstomColors.white,
+                    labelStyle: tt.labelSmall?.copyWith(
+                      color: !_excludedDates.contains(d)
+                          ? AlstomColors.white
+                          : cs.onSurfaceVariant,
+                      decoration: _excludedDates.contains(d)
+                          ? TextDecoration.lineThrough
+                          : null,
+                    ),
+                    onSelected: (include) {
+                      setState(() {
+                        if (include) {
+                          _excludedDates.remove(d);
+                        } else {
+                          _excludedDates.add(d);
+                        }
+                      });
+                    },
+                  ),
+              ],
+            ),
+          ],
+        ],
       ),
     );
   }
