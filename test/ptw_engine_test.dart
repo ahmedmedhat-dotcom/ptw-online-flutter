@@ -10,10 +10,17 @@ import 'package:alstom_ptw_online/domain/ptw_engine.dart';
 
 void main() {
   group('PtwEngine & Utilities', () {
-    test('parseKpMeters parses standard railway KP format', () {
+    test('parseKpMeters parses standard railway KP, plain km, KP prefix, and Arabic digits', () {
       expect(PtwFormatters.parseKpMeters('12+300'), 12300);
       expect(PtwFormatters.parseKpMeters('14+400'), 14400);
       expect(PtwFormatters.parseKpMeters('30 + 050'), 30050);
+      expect(PtwFormatters.parseKpMeters('12'), 12000);
+      expect(PtwFormatters.parseKpMeters('14'), 14000);
+      expect(PtwFormatters.parseKpMeters('KP 12.5'), 12500);
+      expect(PtwFormatters.parseKpMeters('١٢'), 12000);
+      expect(PtwFormatters.parseKpMeters('١٤'), 14000);
+      expect(PtwFormatters.parseKpMetersOrNull('0'), 0);
+      expect(PtwFormatters.parseKpMetersOrNull(''), isNull);
     });
 
     test('pmOf routes TAP, ENR, GWP, and SWAP correctly', () {
@@ -116,6 +123,14 @@ void main() {
           'length': '500',
         }),
         isNull,
+      );
+      expect(
+        PtwEngine.slackness30LengthWarning({
+          'enrReq': 'Slackness 30 km/h',
+          'kpFrom': '12',
+          'kpTo': '14',
+        }),
+        isNotNull,
       );
       expect(
         PtwEngine.slackness30LengthWarning({
@@ -271,6 +286,7 @@ void main() {
         number: 'CL1-ENR-0010',
         status: 'approved',
         updated: 1700000000000,
+        ehsNotes: 'Maintain 2m safety barrier at night',
         fields: {'portalToken': 'tok1', 'portalAccessCode': '4321'},
         signatures: const {},
         endorse: const EnrEndorsement(
@@ -304,6 +320,7 @@ void main() {
         ],
       );
       final decoded = Permit.fromJson(orig.toJson());
+      expect(decoded.ehsNotes, 'Maintain 2m safety barrier at night');
       expect(decoded.endorse?.channel, 'qr-portal');
       expect(decoded.endorse?.verificationCode, '123ABC');
       expect(decoded.approval?.enrRefNo, 'ENR-REF-99');

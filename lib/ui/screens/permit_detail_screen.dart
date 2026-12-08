@@ -36,6 +36,7 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
 
   // Generic action controllers
   final _whyCtrl = TextEditingController();
+  final _ehsNotesCtrl = TextEditingController();
   final _instrOtherCtrl = TextEditingController();
   final _hostEhsCtrl = TextEditingController();
   bool _keysHandedOver = false;
@@ -94,6 +95,7 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
   void dispose() {
     for (final c in [
       _whyCtrl,
+      _ehsNotesCtrl,
       _instrOtherCtrl,
       _hostEhsCtrl,
       _enrReqOtherCtrl,
@@ -133,6 +135,7 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
     final today = PtwFormatters.isoDate();
 
     _whyCtrl.clear();
+    _ehsNotesCtrl.text = p.ehsNotes ?? '';
     _instrOtherCtrl.clear();
     _hostEhsCtrl.clear();
     _keysHandedOver = false;
@@ -383,6 +386,17 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
               child: Text(
                 'Weekly renewal was due ${PtwFormatters.fmtDateTimeShort(PtwEngine.renewalStatus(p, now)?.dueMs)}. '
                 'The permit is suspended and no work is done until it is renewed.',
+              ),
+            ),
+            const SizedBox(height: AlstomSpacing.md),
+          ],
+          if ((p.ehsNotes ?? '').trim().isNotEmpty) ...[
+            AlstomBanner(
+              tone: AlstomBannerTone.info,
+              child: Text(
+                'EHS additional instructions'
+                '${p.signatures['ehs'] != null ? ' (${p.signatures['ehs']!.name})' : ''}: '
+                '${p.ehsNotes}',
               ),
             ),
             const SizedBox(height: AlstomSpacing.md),
@@ -860,6 +874,18 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                 decoration: const InputDecoration(labelText: 'Host EHS (name)'),
               ),
             ],
+            if (role == PtwRole.ehs) ...[
+              const SizedBox(height: AlstomSpacing.md),
+              TextField(
+                controller: _ehsNotesCtrl,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  labelText: 'EHS notes / additional safety instructions (optional)',
+                  helperText:
+                      'Saved on the permit when you validate — does not return the request.',
+                ),
+              ),
+            ],
             const SizedBox(height: AlstomSpacing.md),
             TextField(
               controller: _whyCtrl,
@@ -887,6 +913,7 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                     await ctrl.approve(
                       permit: p,
                       sign: sign,
+                      ehsNotes: role == PtwRole.ehs ? _ehsNotesCtrl.text : null,
                       hostInfo: role == PtwRole.host
                           ? HostApprovalInfo(
                               keysHandedOver: true,
@@ -2247,6 +2274,9 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
       addKv('SWAP', p.strField('swapYN'));
       if (p.strField('swapYN') == 'Yes') addKv('SWAP No.', p.strField('swap'));
       addKv('Emergency contact', p.strField('emergency'));
+      if ((p.ehsNotes ?? '').trim().isNotEmpty) {
+        addKv('EHS notes / instructions', p.ehsNotes!);
+      }
     } else if (p.type == PermitType.gwp) {
       addHeader('PART 1 · REQUEST');
       addKv('Company', p.strField('company'));
@@ -2283,6 +2313,9 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
       addKv('SWAP', p.strField('swapYN'));
       if (p.strField('swapYN') == 'Yes') addKv('SWAP No.', p.strField('swap'));
       addKv('Emergency contact', p.strField('emergency'));
+      if ((p.ehsNotes ?? '').trim().isNotEmpty) {
+        addKv('EHS notes / instructions', p.ehsNotes!);
+      }
     } else if (p.type == PermitType.swap) {
       addKv('TAP / GWP No.', p.strField('link'));
       addKv('Date', PtwFormatters.fmtDateDmy(p.strField('reqDate'), fallback: ''));
@@ -2324,6 +2357,9 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
               '${p.host!.otherInstructions.isNotEmpty ? ' · ${p.host!.otherInstructions}' : ''}'
               '${p.host!.hostEhs.isNotEmpty ? ' · Host EHS ${p.host!.hostEhs}' : ''}',
         );
+      }
+      if ((p.ehsNotes ?? '').trim().isNotEmpty) {
+        addKv('EHS notes / instructions', p.ehsNotes!);
       }
     }
 

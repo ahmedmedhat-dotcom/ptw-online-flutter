@@ -50,8 +50,9 @@ void main() {
   test('Generates valid A4 PDFs for TAP (2 & 3 pages), GWP, SWAP, and ENR', () async {
     final permits = buildSamplePermits();
 
-    // 1. Standard 2-page TAP with hand signature + weekly renewal hand signature
+    // 1. Standard 2-page TAP with hand signature, EHS notes + weekly renewal hand signature
     final tap = permits.firstWhere((p) => p.id == 's1').copyWith(
+      ehsNotes: 'Ensure continuous banksman supervision and insulated tools.',
       signatures: {
         ...permits.firstWhere((p) => p.id == 's1').signatures,
         'req': const SignatureRecord(
@@ -110,8 +111,10 @@ void main() {
     expect(String.fromCharCodes(tap3Bytes.take(4)), '%PDF');
     expect(tap3Bytes.length, greaterThan(tapBytes.length));
 
-    // 3. GWP
-    final gwp = permits.firstWhere((p) => p.id == 's3');
+    // 3. GWP (with EHS notes)
+    final gwp = permits
+        .firstWhere((p) => p.id == 's3')
+        .copyWith(ehsNotes: 'Verify LOTO tags before energizing panels.');
     final gwpBytes = await PtwPdfService.buildPermitPdfBytes(
       permit: gwp,
       allPermits: permits,
@@ -119,7 +122,7 @@ void main() {
     );
     expect(String.fromCharCodes(gwpBytes.take(4)), '%PDF');
 
-    // 4. SWAP (also test B10 3-logo configuration)
+    // 4. SWAP (also test B10 3-logo configuration + EHS notes)
     final swap = permits.firstWhere((p) => p.id == 's5');
     final b10Swap = Permit(
       id: 'b10_swap',
@@ -128,6 +131,7 @@ void main() {
       ref: 'RB10',
       status: 'host',
       updated: 0,
+      ehsNotes: 'Wear dielectric gloves inside HV room.',
       fields: swap.fields,
       signatures: swap.signatures,
     );

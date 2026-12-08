@@ -801,6 +801,7 @@ class Permit {
     this.host,
     this.endorse,
     this.approval,
+    this.ehsNotes,
     this.closure,
     this.rejection,
     this.suspension,
@@ -826,6 +827,7 @@ class Permit {
   final HostApprovalInfo? host;
   final EnrEndorsement? endorse;
   final EnrApproval? approval;
+  final String? ehsNotes;
   final ClosureRecord? closure;
   final ReasonActionRecord? rejection;
   final ReasonActionRecord? suspension;
@@ -888,6 +890,8 @@ class Permit {
     HostApprovalInfo? host,
     EnrEndorsement? endorse,
     EnrApproval? approval,
+    String? ehsNotes,
+    bool clearEhsNotes = false,
     ClosureRecord? closure,
     ReasonActionRecord? rejection,
     ReasonActionRecord? suspension,
@@ -913,6 +917,7 @@ class Permit {
       host: host ?? this.host,
       endorse: endorse ?? this.endorse,
       approval: approval ?? this.approval,
+      ehsNotes: clearEhsNotes ? null : (ehsNotes ?? this.ehsNotes),
       closure: closure ?? this.closure,
       rejection: rejection ?? this.rejection,
       suspension: suspension ?? this.suspension,
@@ -941,6 +946,7 @@ class Permit {
         if (host != null) 'host': host!.toJson(),
         if (endorse != null) 'endorse': endorse!.toJson(),
         if (approval != null) 'approval': approval!.toJson(),
+        if (ehsNotes != null && ehsNotes!.isNotEmpty) 'ehsNotes': ehsNotes,
         if (closure != null) 'closure': closure!.toJson(),
         if (rejection != null) 'rej': rejection!.toJson(),
         if (suspension != null) 'susp': suspension!.toJson(),
@@ -996,6 +1002,7 @@ class Permit {
       approval: json['approval'] is Map<String, dynamic>
           ? EnrApproval.fromJson(json['approval'] as Map<String, dynamic>)
           : null,
+      ehsNotes: json['ehsNotes'] as String?,
       closure: json['closure'] is Map<String, dynamic>
           ? ClosureRecord.fromJson(json['closure'] as Map<String, dynamic>)
           : null,

@@ -569,6 +569,19 @@ abstract final class PdfFormShared {
               ),
           ],
         ),
+        if ((p.ehsNotes ?? '').trim().isNotEmpty)
+          pw.Container(
+            width: double.infinity,
+            decoration: const pw.BoxDecoration(
+              border: pw.Border(
+                left: pw.BorderSide(color: OfficialFormStyles.cellBorder, width: 0.6),
+                right: pw.BorderSide(color: OfficialFormStyles.cellBorder, width: 0.6),
+                bottom: pw.BorderSide(color: OfficialFormStyles.cellBorder, width: 0.6),
+              ),
+            ),
+            padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 2.5),
+            child: labelValue('EHS additional instructions: ', p.ehsNotes),
+          ),
       ],
     );
   }

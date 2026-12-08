@@ -22,9 +22,10 @@ abstract final class TapPdfBuilder {
     final hasExtraLogPage = bi.length > 4;
     final totalPages = hasExtraLogPage ? 3 : 2;
 
-    final kpA = PtwFormatters.parseKpMeters(f['kpFrom']?.toString());
-    final kpB = PtwFormatters.parseKpMeters(f['kpTo']?.toString());
-    final computedLen = (kpA > 0 && kpB > 0) ? '${(kpB - kpA).abs().round()}' : '';
+    final kpA = PtwFormatters.parseKpMetersOrNull(f['kpFrom']?.toString());
+    final kpB = PtwFormatters.parseKpMetersOrNull(f['kpTo']?.toString());
+    final computedLen =
+        (kpA != null && kpB != null) ? '${(kpB - kpA).abs().round()}' : '';
     final len = (f['length'] ?? '').toString().trim().isNotEmpty
         ? f['length'].toString()
         : computedLen;

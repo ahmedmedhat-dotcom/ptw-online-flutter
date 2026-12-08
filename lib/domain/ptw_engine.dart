@@ -509,9 +509,10 @@ abstract final class PtwEngine {
       return null;
     }
     final explicitLen = double.tryParse((fields['length'] ?? '').toString());
-    final kpA = PtwFormatters.parseKpMeters(fields['kpFrom']?.toString());
-    final kpB = PtwFormatters.parseKpMeters(fields['kpTo']?.toString());
-    final computedLen = (kpA > 0 && kpB > 0) ? (kpB - kpA).abs() : 0.0;
+    final kpA = PtwFormatters.parseKpMetersOrNull(fields['kpFrom']?.toString());
+    final kpB = PtwFormatters.parseKpMetersOrNull(fields['kpTo']?.toString());
+    final computedLen =
+        (kpA != null && kpB != null) ? (kpB - kpA).abs() : 0.0;
     final length = explicitLen ?? computedLen;
     if (length > 500) {
       return 'Appendix 4 warning: Moveable 30 km/h slackness is limited to 500 m per track side (current length: ${length.round()} m).';

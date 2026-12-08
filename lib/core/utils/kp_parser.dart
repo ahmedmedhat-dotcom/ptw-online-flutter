@@ -3,20 +3,54 @@ import 'dart:math' as math;
 /// Parsing and formatting utilities matching `kp()`, `fmtD()`, `fmtT()`, `hm()`, `today()`.
 abstract final class PtwFormatters {
   static final RegExp _kpPattern = RegExp(r'(\d+)\s*\+\s*(\d+)');
+  static final RegExp _plainNumberPattern = RegExp(r'^\d+(?:\.\d+)?$');
   static final math.Random _rng = math.Random();
 
-  /// Parses rail Kilometre Point (`12+300` -> `12300.0`).
-  static double parseKpMeters(String? raw) {
-    final s = (raw ?? '').trim();
-    if (s.isEmpty) return 0;
+  static String _normalizeKpInput(String raw) {
+    const arabicDigits = '٠١٢٣٤٥٦٧٨٩';
+    const easternPersianDigits = '۰۱۲۳۴۵۶۷۸۹';
+    final buf = StringBuffer();
+    for (final rune in raw.trim().runes) {
+      final ch = String.fromCharCode(rune);
+      final idxAr = arabicDigits.indexOf(ch);
+      if (idxAr >= 0) {
+        buf.write(idxAr);
+      } else {
+        final idxFa = easternPersianDigits.indexOf(ch);
+        if (idxFa >= 0) {
+          buf.write(idxFa);
+        } else {
+          buf.write(ch);
+        }
+      }
+    }
+    return buf
+        .toString()
+        .replaceFirst(RegExp(r'^(?:kp|km)\s*[:\-]?\s*', caseSensitive: false), '')
+        .trim();
+  }
+
+  /// Parses rail Kilometre Point into metres or `null` if invalid/empty.
+  /// - `12+300` -> `12300.0` m
+  /// - `12` / `KP 12` / `12.5` / `١٢` -> `12000.0` / `12500.0` m
+  static double? parseKpMetersOrNull(String? raw) {
+    final s = _normalizeKpInput(raw ?? '');
+    if (s.isEmpty) return null;
     final m = _kpPattern.firstMatch(s);
     if (m != null) {
       final km = int.tryParse(m.group(1) ?? '0') ?? 0;
       final meters = int.tryParse(m.group(2) ?? '0') ?? 0;
       return (km * 1000 + meters).toDouble();
     }
-    return double.tryParse(s) ?? 0;
+    if (_plainNumberPattern.hasMatch(s)) {
+      final kmVal = double.tryParse(s);
+      if (kmVal != null) return kmVal * 1000.0;
+    }
+    return null;
   }
+
+  /// Parses rail Kilometre Point (`12+300` -> `12300.0`, `12` -> `12000.0`).
+  static double parseKpMeters(String? raw) => parseKpMetersOrNull(raw) ?? 0;
 
   static String pad2(int n) => n.toString().padLeft(2, '0');
 

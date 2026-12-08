@@ -395,6 +395,7 @@ class PtwController extends StateNotifier<PtwState> {
       updated: now,
       fields: updatedFields,
       signatures: sigs,
+      clearEhsNotes: true,
       log: [...existing.log, _logEntry(now, 'Revised and resubmitted')],
     );
     await _upsertPermits([updated]);
@@ -409,6 +410,7 @@ class PtwController extends StateNotifier<PtwState> {
     required Permit permit,
     required HandSignResult sign,
     HostApprovalInfo? hostInfo,
+    String? ehsNotes,
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     final key = switch (state.role) {
@@ -427,9 +429,12 @@ class PtwController extends StateNotifier<PtwState> {
       _ => 'pm',
     };
 
+    final cleanEhsNotes = key == 'ehs' ? (ehsNotes ?? '').trim() : '';
     final msg = switch (key) {
       'pic' => 'Checked by PIC',
-      'ehs' => 'Validated by EHS',
+      'ehs' => cleanEhsNotes.isNotEmpty
+          ? 'Validated by EHS · Notes: $cleanEhsNotes'
+          : 'Validated by EHS',
       _ => 'Approved by Host',
     };
 
@@ -438,6 +443,8 @@ class PtwController extends StateNotifier<PtwState> {
       updated: now,
       signatures: sigs,
       host: hostInfo ?? permit.host,
+      ehsNotes: key == 'ehs' ? cleanEhsNotes : null,
+      clearEhsNotes: key == 'ehs' && cleanEhsNotes.isEmpty,
       log: [...permit.log, _logEntry(now, msg)],
     );
     await _upsertPermits([updated]);

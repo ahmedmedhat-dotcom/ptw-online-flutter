@@ -212,9 +212,9 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
   }
 
   void _recalcLength() {
-    final a = PtwFormatters.parseKpMeters(_ctrl('kpFrom').text);
-    final b = PtwFormatters.parseKpMeters(_ctrl('kpTo').text);
-    if (a > 0 && b > 0) {
+    final a = PtwFormatters.parseKpMetersOrNull(_ctrl('kpFrom').text);
+    final b = PtwFormatters.parseKpMetersOrNull(_ctrl('kpTo').text);
+    if (a != null && b != null) {
       _ctrl('length').text = '${(b - a).abs().round()}';
     }
   }
@@ -763,7 +763,7 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
                             'Length (m)',
                             'length',
                             keyboardType: TextInputType.number,
-                            hint: 'Calculated from the KPs.',
+                            hint: 'Calculated from KPs (e.g. 12 to 14 = 2000 m).',
                           ),
                         ),
                         const SizedBox(height: AlstomSpacing.md),

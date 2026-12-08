@@ -219,6 +219,17 @@ abstract final class SwapPdfBuilder {
                 null,
               ),
             ]),
+            if ((permit.ehsNotes ?? '').trim().isNotEmpty)
+              PdfFormShared.gridRow([
+                (
+                  12,
+                  PdfFormShared.labelValue(
+                    'EHS additional instructions: ',
+                    permit.ehsNotes,
+                  ),
+                  null,
+                ),
+              ]),
             pw.SizedBox(height: 2.5 * PdfPageFormat.mm),
             PdfFormShared.fullWidthBar('PART 3 · AREA CONDITION (with photos)'),
             pw.Table(
