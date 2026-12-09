@@ -4,6 +4,7 @@ import 'package:alstom_ptw_online/core/config/ptw_config.dart';
 import 'package:alstom_ptw_online/core/utils/csv_exporter.dart';
 import 'package:alstom_ptw_online/core/utils/hash_utils.dart';
 import 'package:alstom_ptw_online/core/utils/kp_parser.dart';
+import 'package:alstom_ptw_online/core/utils/site_brief_formatter.dart';
 import 'package:alstom_ptw_online/data/models/permit_models.dart';
 import 'package:alstom_ptw_online/data/seed/sample_permits.dart';
 import 'package:alstom_ptw_online/domain/ptw_engine.dart';
@@ -242,11 +243,23 @@ void main() {
 
       expect(PtwEngine.supportsWeeklyRenewal(tap), isTrue);
 
-      // D-1 trigger within 24h before 2026-12-08 09:00
+      // D-1 trigger within 24h before 2026-12-08 09:00 surfaces to PIC first
       final dMinusOne = DateTime(2026, 12, 7, 10, 0);
       expect(
-        PtwEngine.todoForRole(tap, PtwRole.pmp, [tap], dMinusOne),
-        contains('Daily ENR'),
+        PtwEngine.todoForRole(tap, PtwRole.pic, [tap], dMinusOne),
+        contains('Request daily ENR'),
+      );
+      expect(PtwEngine.todoForRole(tap, PtwRole.pmp, [tap], dMinusOne), isNull);
+
+      // Once PIC requests the window, PM receives Confirm daily ENR task
+      final requestedTap = tap.copyWith(
+        dailyWindows: [
+          tap.dailyWindows.first.copyWith(status: 'requested'),
+        ],
+      );
+      expect(
+        PtwEngine.todoForRole(requestedTap, PtwRole.pmp, [requestedTap], dMinusOne),
+        contains('Confirm daily ENR'),
       );
 
       // Unconfirmed blocks book-in
@@ -325,6 +338,92 @@ void main() {
       expect(decoded.endorse?.verificationCode, '123ABC');
       expect(decoded.approval?.enrRefNo, 'ENR-REF-99');
       expect(decoded.dailyWindows.single.handbackNote, 'Line handed back');
+    });
+
+    test('Cut line on UP/DOWN auto-applies Slackness 8 km/h on adjacent track & counts in Appendix 4', () {
+      expect(PtwEngine.adjacentTrack('UP'), 'DOWN');
+      expect(PtwEngine.adjacentTrack('DOWN'), 'UP');
+      expect(PtwEngine.adjacentTrack('Both'), isNull);
+
+      expect(
+        PtwEngine.enrSummaryLabel({'enrReq': 'Cut line', 'track': 'UP'}),
+        'Cut line (UP) + Slackness 8 km/h (DOWN)',
+      );
+      expect(
+        PtwEngine.enrSummaryLabel({'enrReq': 'Slackness 8 km/h', 'track': 'UP'}),
+        'Slackness 8 km/h',
+      );
+
+      final now = DateTime(2026, 12, 9, 10, 0);
+      final cutLineUp = Permit(
+        id: 't_cl_up',
+        project: ProjectCode.cl1,
+        type: PermitType.tap,
+        number: 'CL1-TAP-0050',
+        status: 'open',
+        openedAt: now.millisecondsSinceEpoch,
+        updated: now.millisecondsSinceEpoch,
+        fields: {
+          'enrReq': 'Cut line',
+          'track': 'UP',
+          'kpFrom': '10+000',
+          'kpTo': '10+500',
+          'dateFrom': '2026-12-09',
+          'dateTo': '2026-12-10',
+        },
+        signatures: const {},
+      );
+      final cutLineBoth = Permit(
+        id: 't_cl_both',
+        project: ProjectCode.cl1,
+        type: PermitType.tap,
+        number: 'CL1-TAP-0051',
+        status: 'open',
+        openedAt: now.millisecondsSinceEpoch,
+        updated: now.millisecondsSinceEpoch,
+        fields: {...cutLineUp.fields, 'track': 'Both'},
+        signatures: const {},
+      );
+      final downWork = Permit(
+        id: 't_down_work',
+        project: ProjectCode.cl1,
+        type: PermitType.tap,
+        status: 'pm',
+        updated: now.millisecondsSinceEpoch,
+        fields: {
+          'track': 'DOWN',
+          'kpFrom': '10+200',
+          'kpTo': '10+400',
+          'dateFrom': '2026-12-09',
+          'dateTo': '2026-12-10',
+        },
+        signatures: const {},
+      );
+
+      // Single-track Cut line counts toward Appendix 4 Slackness 8 km/h; Both does not
+      expect(
+        PtwEngine.slackActive('Slackness 8 km/h', ProjectCode.cl1, [cutLineUp, cutLineBoth], now)
+            .map((p) => p.id)
+            .toList(),
+        ['t_cl_up'],
+      );
+      // Cross-track clash detected because Cut line on UP affects adjacent DOWN
+      expect(
+        PtwEngine.findClashes(downWork, [cutLineUp], now).map((p) => p.id),
+        contains('t_cl_up'),
+      );
+      expect(
+        PtwEngine.defaultHandbackNote(cutLineUp),
+        'Line handed back (UP) & 8 km/h slackness lifted (DOWN)',
+      );
+
+      final brief = SiteBriefFormatter.buildDailyBrief(
+        project: ProjectCode.cl1,
+        permits: [cutLineUp],
+        now: now,
+      );
+      expect(brief, contains('8 km/h (1/2)'));
+      expect(brief, contains('Cut line (UP) + Slackness 8 km/h (DOWN)'));
     });
   });
 }

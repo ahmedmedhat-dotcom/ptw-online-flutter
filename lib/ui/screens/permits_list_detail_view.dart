@@ -1,9 +1,12 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../core/config/ptw_config.dart';
+import '../../core/utils/site_brief_formatter.dart';
 import '../../data/models/permit_models.dart';
 import '../../domain/ptw_engine.dart';
 import '../../state/ptw_controller.dart';
@@ -113,6 +116,7 @@ class _PermitsListDetailViewState extends ConsumerState<PermitsListDetailView> {
             const SizedBox(height: AlstomSpacing.sm),
             Wrap(
               spacing: 10,
+              runSpacing: 8,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text(
@@ -125,6 +129,29 @@ class _PermitsListDetailViewState extends ConsumerState<PermitsListDetailView> {
                   proj.prefix,
                   style: tt.headlineMedium?.copyWith(color: cs.onSurfaceVariant),
                 ),
+                if (widget.tasksOnly)
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final brief = SiteBriefFormatter.buildDailyBrief(
+                        project: state.project,
+                        permits: state.permits,
+                        now: now,
+                      );
+                      await Clipboard.setData(ClipboardData(text: brief));
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: const Text('Daily site brief copied for WhatsApp'),
+                          action: SnackBarAction(
+                            label: 'Share',
+                            onPressed: () => Share.share(brief),
+                          ),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.summarize_outlined, size: 18),
+                    label: const Text('Daily WhatsApp brief'),
+                  ),
               ],
             ),
             const SizedBox(height: AlstomSpacing.md),

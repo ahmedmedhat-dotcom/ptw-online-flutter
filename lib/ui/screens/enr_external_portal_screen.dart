@@ -4,25 +4,31 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../core/config/ptw_config.dart';
 import '../../core/services/image_compressor.dart';
 import '../../core/utils/kp_parser.dart';
 import '../../data/models/permit_models.dart';
+import '../../domain/ptw_engine.dart';
 import '../../state/ptw_controller.dart';
 import '../../theme/alstom_brand_theme.dart';
+import '../widgets/alstom_qr_widget.dart';
 import '../widgets/alstom_widgets.dart';
 import '../widgets/pdf_preview_screen.dart';
 
-/// Accountless bilingual EN/AR External Approval Portal for ENR engineers
-/// reached via QR scan or shared link on the Master ENR Notice.
+/// Accountless, zero-PIN bilingual EN/AR External Approval Portal for ENR engineers:
+/// Stage 1 (`Link #1`): Resident Engineer signs & forwards -> auto-generates `Link #2`.
+/// Stage 2 (`Link #2`): Track Engineering Engineer reviews Resident endorsement & signs decision.
 class EnrExternalPortalScreen extends ConsumerStatefulWidget {
   const EnrExternalPortalScreen({
     super.key,
     required this.enrPermitId,
+    this.stage,
   });
 
   final String enrPermitId;
+  final int? stage; // 1 = Resident Eng., 2 = Track Eng., null = auto-follow status
 
   @override
   ConsumerState<EnrExternalPortalScreen> createState() =>
@@ -31,10 +37,6 @@ class EnrExternalPortalScreen extends ConsumerStatefulWidget {
 
 class _EnrExternalPortalScreenState
     extends ConsumerState<EnrExternalPortalScreen> {
-  final _accessCtrl = TextEditingController();
-  bool _unlocked = false;
-  String? _accessError;
-
   // Stage 1: Resident Engineer
   final _resNameCtrl = TextEditingController();
   final _resCommentsCtrl = TextEditingController();
@@ -50,12 +52,12 @@ class _EnrExternalPortalScreenState
   // Inline signature strokes
   final List<List<Offset>> _strokes = [];
   List<Offset>? _activeStroke;
-  Size _padSize = const Size(420, 170);
+  Size _padSize = const Size(420, 165);
   bool _busy = false;
+  bool _justEndorsedInStage1 = false;
 
   @override
   void dispose() {
-    _accessCtrl.dispose();
     _resNameCtrl.dispose();
     _resCommentsCtrl.dispose();
     _resReturnWhyCtrl.dispose();
@@ -161,14 +163,11 @@ class _EnrExternalPortalScreenState
     final tap = enr.tapId != null
         ? state.permits.where((x) => x.id == enr.tapId).firstOrNull
         : null;
-    final expectedCode = enr.strField('portalAccessCode').isNotEmpty
-        ? enr.strField('portalAccessCode')
-        : '4829';
-    final isPendingStage =
-        enr.status == 'enr-sent' || enr.status == 'enr-endorsed';
     final st = statusMeta(enr.status);
     final tt = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
+    final effectiveStage =
+        widget.stage ?? (enr.status == 'enr-endorsed' ? 2 : 1);
 
     return Scaffold(
       appBar: AppBar(
@@ -178,14 +177,16 @@ class _EnrExternalPortalScreenState
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'ENR Notice Portal · بوابة اعتماد إفادة الهيئة',
+              effectiveStage == 2
+                  ? 'Link #2 · Track Engineering Portal · هندسة السكة'
+                  : 'Link #1 · Resident Engineer Portal · المهندس المقيم',
               style: tt.titleMedium?.copyWith(
                 color: AlstomColors.white,
                 fontWeight: FontWeight.w700,
               ),
             ),
             Text(
-              '${enr.number ?? enr.displayLabel} · No account required',
+              '${enr.number ?? enr.displayLabel} · No account or PIN needed',
               style: tt.labelSmall?.copyWith(color: Colors.white70),
             ),
           ],
@@ -202,7 +203,11 @@ class _EnrExternalPortalScreenState
                 ),
               );
             },
-            icon: const Icon(Icons.picture_as_pdf_outlined, color: Colors.white, size: 18),
+            icon: const Icon(
+              Icons.picture_as_pdf_outlined,
+              color: Colors.white,
+              size: 18,
+            ),
             label: const Text('PDF', style: TextStyle(color: Colors.white)),
           ),
         ],
@@ -229,18 +234,21 @@ class _EnrExternalPortalScreenState
                   ],
                 ),
                 const SizedBox(height: AlstomSpacing.md),
-                _buildNoticeSummaryCard(enr, tap, tt, cs),
+                _buildNoticeSummaryCard(enr, tap, tt),
                 const SizedBox(height: AlstomSpacing.lg),
-                if (isPendingStage && !_unlocked)
-                  _buildAccessGateCard(expectedCode, tt)
-                else if (enr.status == 'enr-sent')
-                  _buildResidentEngineerForm(enr, ctrl, tt, cs)
+                if (enr.status == 'enr-sent')
+                  effectiveStage == 2
+                      ? _buildWaitingForStage1Card(enr, tap, tt)
+                      : _buildResidentEngineerForm(enr, ctrl, tt, cs)
                 else if (enr.status == 'enr-endorsed') ...[
                   if (enr.endorse != null) ...[
                     _buildDoneEndorsementCard(enr.endorse!, tt),
                     const SizedBox(height: AlstomSpacing.md),
                   ],
-                  _buildTrackEngineerForm(enr, ctrl, tt, cs),
+                  if (_justEndorsedInStage1 || widget.stage == 1)
+                    _buildLink2ReadyHandoffCard(enr, tap, tt)
+                  else
+                    _buildTrackEngineerForm(enr, ctrl, tt, cs),
                 ] else
                   _buildCompletedPortalCard(enr, state.permits, tt),
                 const SizedBox(height: AlstomSpacing.huge),
@@ -256,7 +264,6 @@ class _EnrExternalPortalScreenState
     Permit enr,
     Permit? tap,
     TextTheme tt,
-    ColorScheme cs,
   ) {
     final workDays = enr.workingDays();
     const dayNames = {
@@ -269,6 +276,11 @@ class _EnrExternalPortalScreenState
       7: 'Sun',
     };
     final dayLabel = workDays.map((d) => dayNames[d] ?? '').join(', ');
+    final track = tap?.strField('track') ?? enr.strField('track');
+    final reqSummary = PtwEngine.enrSummaryLabel(
+      enr.fields,
+      trackOverride: track,
+    );
 
     Widget row(String label, String val) {
       if (val.trim().isEmpty) return const SizedBox.shrink();
@@ -303,15 +315,10 @@ class _EnrExternalPortalScreenState
             ),
             const Divider(),
             row('Linked TAP / التصريح المرتبط', tap?.displayLabel ?? '–'),
-            row(
-              'Requested / المطلوب',
-              enr.strField('requested') == 'Other'
-                  ? enr.strField('requested_o')
-                  : enr.strField('requested'),
-            ),
+            row('Requested / المطلوب', reqSummary),
             row(
               'Line & Track / الخط والسكة',
-              '${tap?.strField('line') ?? ''} · ${tap?.strField('track') ?? ''}',
+              '${tap?.strField('line') ?? ''} · $track',
             ),
             row(
               'KP & Distance d / الكيلومتراج',
@@ -331,58 +338,118 @@ class _EnrExternalPortalScreenState
     );
   }
 
-  Widget _buildAccessGateCard(String expectedCode, TextTheme tt) {
+  Widget _buildWaitingForStage1Card(
+    Permit enr,
+    Permit? tap,
+    TextTheme tt,
+  ) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(AlstomSpacing.xl),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const AlstomBanner(
+              tone: AlstomBannerTone.warning,
+              child: Text(
+                'Waiting for ENR Resident Engineer signature (Link #1) before Track Engineering can sign.\n'
+                'في انتظار توقيع المهندس المقيم على الرابط الأول أولاً.',
+              ),
+            ),
+            const SizedBox(height: AlstomSpacing.md),
+            ElevatedButton(
+              onPressed: () {
+                Navigator.of(context).pushReplacement(
+                  MaterialPageRoute<void>(
+                    builder: (_) => EnrExternalPortalScreen(
+                      enrPermitId: enr.id,
+                      stage: 1,
+                    ),
+                  ),
+                );
+              },
+              child: const Text('Switch to Link #1 (Resident Engineer)'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLink2ReadyHandoffCard(
+    Permit enr,
+    Permit? tap,
+    TextTheme tt,
+  ) {
+    final link2Url = buildEnrStage2Url(enr);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(AlstomSpacing.xl),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              'Access Verification · التحقق من كود الدخول',
-              style: tt.headlineSmall,
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Enter the 4-digit access code shared with this ENR Notice (أدخل الكود المكون من 4 أرقام المرفق مع الرابط).',
-              style: tt.bodySmall,
-            ),
-            const SizedBox(height: AlstomSpacing.md),
-            AlstomBanner(
-              tone: AlstomBannerTone.info,
+            const AlstomBanner(
+              tone: AlstomBannerTone.success,
               child: Text(
-                'Demo access code for this notice: $expectedCode',
-                style: const TextStyle(fontWeight: FontWeight.w600),
+                'Resident Engineer signed! Link #2 for Track Engineering has been generated automatically.\n'
+                'تم توقيع المهندس المقيم وتوليد الرابط الثاني لمهندس هندسة السكة تلقائياً.',
+                style: TextStyle(fontWeight: FontWeight.w700),
               ),
             ),
-            const SizedBox(height: AlstomSpacing.md),
-            TextField(
-              controller: _accessCtrl,
-              keyboardType: TextInputType.number,
-              maxLength: 4,
-              decoration: InputDecoration(
-                labelText: 'Access Code / كود الدخول *',
-                counterText: '',
-                errorText: _accessError,
-              ),
-            ),
-            const SizedBox(height: AlstomSpacing.md),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: ElevatedButton.icon(
-                onPressed: () {
-                  if (_accessCtrl.text.trim() != expectedCode) {
-                    setState(() => _accessError = 'Invalid code · كود غير صحيح');
-                    return;
-                  }
-                  setState(() {
-                    _accessError = null;
-                    _unlocked = true;
-                  });
-                },
-                icon: const Icon(Icons.lock_open_outlined),
-                label: const Text('Unlock & Review · فتح الإفادة'),
-              ),
+            const SizedBox(height: AlstomSpacing.lg),
+            Wrap(
+              spacing: AlstomSpacing.lg,
+              runSpacing: AlstomSpacing.md,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                AlstomQrCode(data: link2Url, size: 124),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 380),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Link #2 · ENR Track Engineering',
+                        style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 4),
+                      SelectableText(link2Url, style: tt.bodySmall),
+                      const SizedBox(height: AlstomSpacing.md),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          ElevatedButton.icon(
+                            onPressed: () {
+                              Share.share(
+                                buildEnrWhatsAppMessage(enr, tap, stage: 2),
+                              );
+                            },
+                            icon: const Icon(Icons.share_outlined, size: 18),
+                            label: const Text(
+                              'Send Link #2 (WhatsApp) · إرسال لهندسة السكة',
+                            ),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: () {
+                              Navigator.of(context).pushReplacement(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => EnrExternalPortalScreen(
+                                    enrPermitId: enr.id,
+                                    stage: 2,
+                                  ),
+                                ),
+                              );
+                            },
+                            icon: const Icon(Icons.open_in_new, size: 18),
+                            label: const Text('Open Link #2 (Track Eng.)'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ],
         ),
@@ -408,7 +475,7 @@ class _EnrExternalPortalScreenState
           ],
         ),
         Container(
-          height: 170,
+          height: 165,
           decoration: BoxDecoration(
             color: AlstomColors.white,
             borderRadius: BorderRadius.circular(AlstomRadii.card),
@@ -548,11 +615,14 @@ class _EnrExternalPortalScreenState
                         setState(() {
                           _busy = false;
                           _strokes.clear();
+                          if (!_resReturn) {
+                            _justEndorsedInStage1 = true;
+                          }
                         });
                         _toast(
                           _resReturn
                               ? 'Returned via ENR Portal'
-                              : 'Endorsed & forwarded to Track Engineering',
+                              : 'Endorsed · Link #2 ready for Track Engineering',
                         );
                       }
                     },
@@ -560,7 +630,7 @@ class _EnrExternalPortalScreenState
               label: Text(
                 _resReturn
                     ? 'Submit Return · إرسال الإعادة'
-                    : 'Sign & Endorse · توقيع وتوصية',
+                    : 'Sign & Generate Link #2 · توقيع وتوليد رابط هندسة السكة',
               ),
             ),
           ],
@@ -578,7 +648,7 @@ class _EnrExternalPortalScreenState
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Part 2 · Resident Engineer Endorsement (Done)',
+              'Part 2 · Resident Engineer Endorsement (Signed)',
               style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 6),
@@ -586,7 +656,8 @@ class _EnrExternalPortalScreenState
               '${endorse.name} · ${endorse.result} · ${endorse.date}'
               '${endorse.verificationCode != null ? ' · #${endorse.verificationCode}' : ''}',
             ),
-            if (endorse.comments.isNotEmpty) Text('Comments: ${endorse.comments}'),
+            if (endorse.comments.isNotEmpty)
+              Text('Comments: ${endorse.comments}'),
             if (sigBytes != null) ...[
               const SizedBox(height: 6),
               Image.memory(sigBytes, height: 42),
@@ -656,7 +727,8 @@ class _EnrExternalPortalScreenState
               controller: _trackCondCtrl,
               maxLines: 2,
               decoration: const InputDecoration(
-                labelText: 'Conditions / approved dates & times · الشروط والمواعيد',
+                labelText:
+                    'Conditions / approved dates & times · الشروط والمواعيد',
               ),
             ),
             const SizedBox(height: AlstomSpacing.md),
@@ -706,7 +778,8 @@ class _EnrExternalPortalScreenState
     TextTheme tt,
   ) {
     final resBytes = PtwImageHelper.decodeDataUrl(enr.endorse?.signatureBase64);
-    final trackBytes = PtwImageHelper.decodeDataUrl(enr.approval?.signatureBase64);
+    final trackBytes =
+        PtwImageHelper.decodeDataUrl(enr.approval?.signatureBase64);
 
     return Card(
       child: Padding(
@@ -799,7 +872,11 @@ class _PortalSigPainter extends CustomPainter {
     for (final s in strokes) {
       if (s.isEmpty) continue;
       if (s.length == 1) {
-        canvas.drawCircle(s.first, 1.4, Paint()..color = AlstomColors.signatureInk);
+        canvas.drawCircle(
+          s.first,
+          1.4,
+          Paint()..color = AlstomColors.signatureInk,
+        );
       } else {
         final path = Path()..moveTo(s.first.dx, s.first.dy);
         for (var i = 1; i < s.length; i++) {

@@ -42,7 +42,10 @@ abstract final class EnrPdfBuilder {
     final announceYes = announce == 'Yes' || announce.startsWith('Yes');
     final announceNo = announce == 'No' || announce.startsWith('No');
     final requested = (f['requested'] ?? '').toString();
-    final track = (tf['track'] ?? '').toString();
+    final track = (tf['track'] ?? f['track'] ?? '').toString();
+    final hasAutoAdj8 = requested == 'Cut line' &&
+        PtwEngine.adjacentTrack(track) != null;
+    final adjTrack = PtwEngine.adjacentTrack(track);
     final approvedPhoto = PtwImageHelper.decodeDataUrl(ap?.photoBase64);
     final resSigImg = PtwImageHelper.decodeDataUrl(en?.signatureBase64);
     final trackSigImg = PtwImageHelper.decodeDataUrl(ap?.signatureBase64);
@@ -133,11 +136,6 @@ abstract final class EnrPdfBuilder {
                           'ENR Portal QR',
                           style: OfficialFormStyles.smallText(bold: true),
                         ),
-                        if (permit.strField('portalAccessCode').isNotEmpty)
-                          pw.Text(
-                            'PIN: ${permit.strField('portalAccessCode')}',
-                            style: OfficialFormStyles.smallText(),
-                          ),
                       ],
                     ),
                     pw.SizedBox(width: 4),
@@ -199,20 +197,35 @@ abstract final class EnrPdfBuilder {
               (2, pw.Text('Requested:', style: OfficialFormStyles.baseText(size: 7.8, bold: true)), null),
               (
                 10,
-                pw.Wrap(
-                  spacing: 10,
-                  runSpacing: 2,
+                pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
-                    for (final opt in const [
-                      'Cut line',
-                      'Slackness 8 km/h',
-                      'Slackness 30 km/h',
-                    ])
-                      PdfFormShared.checkBox(requested == opt, opt),
-                    PdfFormShared.checkBox(
-                      requested == 'Other',
-                      'Other: ${PdfFormShared.blankText(requested == 'Other' ? f['requested_o']?.toString() : null, 12)}',
+                    pw.Wrap(
+                      spacing: 10,
+                      runSpacing: 2,
+                      children: [
+                        PdfFormShared.checkBox(requested == 'Cut line', 'Cut line'),
+                        PdfFormShared.checkBox(
+                          requested == 'Slackness 8 km/h' || hasAutoAdj8,
+                          'Slackness 8 km/h',
+                        ),
+                        PdfFormShared.checkBox(
+                          requested == 'Slackness 30 km/h',
+                          'Slackness 30 km/h',
+                        ),
+                        PdfFormShared.checkBox(
+                          requested == 'Other',
+                          'Other: ${PdfFormShared.blankText(requested == 'Other' ? f['requested_o']?.toString() : null, 12)}',
+                        ),
+                      ],
                     ),
+                    if (hasAutoAdj8 && adjTrack != null) ...[
+                      pw.SizedBox(height: 1.5),
+                      pw.Text(
+                        '(Cut line on $track + adjacent $adjTrack: Slackness 8 km/h)',
+                        style: OfficialFormStyles.valueText(size: 7.2),
+                      ),
+                    ],
                   ],
                 ),
                 null,

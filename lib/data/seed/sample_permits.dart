@@ -184,8 +184,9 @@ List<Permit> buildSamplePermits([DateTime? nowOverride]) {
         'times': '08:00 – 14:00',
         'announce': 'No',
         'workDays': defaultWorkDays,
-        'portalToken': 'sample-cl1-enr-0001',
-        'portalAccessCode': '4829',
+        'stage1Token': 'sample-s1-cl1-enr-0001',
+        'stage2Token': 'sample-s2-cl1-enr-0001',
+        'portalToken': 'sample-s2-cl1-enr-0001',
         'desc': 'Trench and cable laying along the UP track',
       },
       signatures: {

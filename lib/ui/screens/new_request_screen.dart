@@ -896,6 +896,16 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
                           hint:
                               'Set from distance d. The ENR Notice No. and the endorsement date are filled in from the Permit Manager\'s ENR Notice.',
                         ),
+                        if (_enrReq == 'Cut line' &&
+                            PtwEngine.adjacentTrack(_track) != null) ...[
+                          const SizedBox(height: AlstomSpacing.md),
+                          AlstomBanner(
+                            tone: AlstomBannerTone.info,
+                            child: Text(
+                              'Automatic rule: Cut line on $_track automatically adds Slackness 8 km/h on adjacent ${PtwEngine.adjacentTrack(_track)} track (counts toward Appendix 4 limit of 2 locations).',
+                            ),
+                          ),
+                        ],
                         if (_enrReq.isNotEmpty && _enrReq != 'None') ...[
                           const SizedBox(height: AlstomSpacing.md),
                           _buildWorkDaysSelector(tt, Theme.of(context).colorScheme),

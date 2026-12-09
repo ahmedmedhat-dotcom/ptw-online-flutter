@@ -116,6 +116,59 @@ abstract final class PtwEngine {
   static bool isRoutine(Permit p) =>
       p.type == PermitType.gwp || (p.type == PermitType.tap && !needsEnr(p));
 
+  /// Adjacent opposite track when operating on one track (`UP` <-> `DOWN`).
+  static String? adjacentTrack(String? track) => switch ((track ?? '').trim()) {
+        'UP' => 'DOWN',
+        'DOWN' => 'UP',
+        _ => null,
+      };
+
+  /// True when a TAP/ENR has `Cut line` on a single track, automatically triggering `Slackness 8 km/h` on the adjacent track.
+  static bool hasAutoAdjacentSlackness8(
+    Map<String, dynamic> fields, {
+    String? trackOverride,
+  }) {
+    final req = (fields['enrReq'] ?? fields['requested'] ?? '').toString();
+    if (req != 'Cut line') return false;
+    final tr = trackOverride ?? (fields['track'] ?? '').toString();
+    return adjacentTrack(tr) != null;
+  }
+
+  /// Human-readable ENR requirement summary showing automatic adjacent 8 km/h slackness for single-track Cut line.
+  static String enrSummaryLabel(
+    Map<String, dynamic> fields, {
+    String? trackOverride,
+  }) {
+    final req = (fields['enrReq'] ?? fields['requested'] ?? '').toString();
+    if (req == 'Other') {
+      final other = (fields['requested_o'] ?? '').toString().trim();
+      return other.isNotEmpty ? 'Other: $other' : 'Other';
+    }
+    if (req == 'Cut line') {
+      final tr = trackOverride ?? (fields['track'] ?? '').toString();
+      final adj = adjacentTrack(tr);
+      if (adj != null) {
+        return 'Cut line ($tr) + Slackness 8 km/h ($adj)';
+      }
+      if (tr == 'Both') return 'Cut line (UP & DOWN)';
+    }
+    return req;
+  }
+
+  /// Default handback declaration matching single-track Cut line + adjacent 8 km/h slackness.
+  static String defaultHandbackNote(Permit tap) {
+    final req = tap.strField('enrReq');
+    if (req == 'Cut line') {
+      final tr = tap.strField('track');
+      final adj = adjacentTrack(tr);
+      if (adj != null) {
+        return 'Line handed back ($tr) & 8 km/h slackness lifted ($adj)';
+      }
+      return 'Line handed back ($tr)';
+    }
+    return 'Slackness lifted';
+  }
+
   /// User decision #3: Weekly renewal applies to GWP and ALL TAPs (including ENR TAPs).
   static bool supportsWeeklyRenewal(Permit p) =>
       p.type == PermitType.gwp || p.type == PermitType.tap;
@@ -300,9 +353,10 @@ abstract final class PtwEngine {
         : tap.strField('timeTo');
     final tf = tfRaw.isNotEmpty ? tfRaw : '08:00';
     final tt = ttRaw.isNotEmpty ? ttRaw : '14:00';
-    final reqType = (masterEnr?.strField('requested').isNotEmpty ?? false)
-        ? masterEnr!.strField('requested')
-        : tap.strField('enrReq');
+    final reqType = enrSummaryLabel(
+      masterEnr?.fields ?? tap.fields,
+      trackOverride: tap.strField('track'),
+    );
 
     final dates = computeScheduledWorkDates(
       df,
@@ -323,9 +377,9 @@ abstract final class PtwEngine {
     ];
   }
 
-  /// D-1 rule (24h before window start): surfaces task to Permit Manager when window enters the 24h preparation horizon.
-  static bool isWindowD1Actionable(DailyEnrWindow w, DateTime now) {
-    if (w.status != 'planned' && w.status != 'requested') return false;
+  /// D-1 rule (24h before window start): surfaces task to PIC to request tomorrow's daily window.
+  static bool isWindowPicD1Requestable(DailyEnrWindow w, DateTime now) {
+    if (w.status != 'planned') return false;
     final start = windowStartDateTime(w.date, w.effectiveStart);
     final end = windowEndDateTime(w.date, w.effectiveStart, w.effectiveEnd);
     if (start == null || end == null) return false;
@@ -349,9 +403,19 @@ abstract final class PtwEngine {
     return null;
   }
 
-  static DailyEnrWindow? nextPmActionableDailyWindow(Permit tap, DateTime now) {
+  static DailyEnrWindow? nextPicRequestableDailyWindow(Permit tap, DateTime now) {
     for (final w in tap.dailyWindows) {
-      if (isWindowD1Actionable(w, now)) return w;
+      if (isWindowPicD1Requestable(w, now)) return w;
+    }
+    return null;
+  }
+
+  /// Surfaces to Permit Manager as soon as PIC marks the daily window `'requested'`.
+  static DailyEnrWindow? nextPmConfirmableDailyWindow(Permit tap, DateTime now) {
+    for (final w in tap.dailyWindows) {
+      if (w.status != 'requested') continue;
+      final end = windowEndDateTime(w.date, w.effectiveStart, w.effectiveEnd);
+      if (end == null || !now.isAfter(end)) return w;
     }
     return null;
   }
@@ -409,7 +473,11 @@ abstract final class PtwEngine {
     final todayStr = PtwFormatters.isoDate(now);
     return all.where((p) {
       if (p.project != project || p.type != PermitType.tap) return false;
-      if (p.strField('enrReq') != enrReq) return false;
+      final req = p.strField('enrReq');
+      final matchesDirect = req == enrReq;
+      final matchesAutoAdj8 =
+          enrReq == 'Slackness 8 km/h' && hasAutoAdjacentSlackness8(p.fields);
+      if (!matchesDirect && !matchesAutoAdj8) return false;
       final eff = effectiveStatus(p, now);
       if (!const {'open', 'overdue', 'suspended'}.contains(eff)) return false;
       final df = p.strField('dateFrom');
@@ -474,8 +542,12 @@ abstract final class PtwEngine {
       return candidates.where((x) {
         if (x.type != PermitType.tap) return false;
         final xTrack = x.strField('track');
-        final trackOverlap =
-            xTrack == pTrack || xTrack == 'Both' || pTrack == 'Both';
+        final affectsAdjacent = hasAutoAdjacentSlackness8(p.fields) ||
+            hasAutoAdjacentSlackness8(x.fields);
+        final trackOverlap = affectsAdjacent ||
+            xTrack == pTrack ||
+            xTrack == 'Both' ||
+            pTrack == 'Both';
         if (!trackOverlap) return false;
         final xKpA = PtwFormatters.parseKpMeters(x.strField('kpFrom'));
         final xKpB = PtwFormatters.parseKpMeters(x.strField('kpTo'));
@@ -634,15 +706,19 @@ abstract final class PtwEngine {
         needsEnr(p) &&
         (s == 'open' || s == 'overdue')) {
       if (role == pm) {
-        final dw = nextPmActionableDailyWindow(p, now);
+        final dw = nextPmConfirmableDailyWindow(p, now);
         if (dw != null) {
-          return 'Daily ENR ${PtwFormatters.fmtDateDmy(dw.date)} (${dw.plannedStart}–${dw.plannedEnd}): ${dw.status == 'planned' ? 'Request' : 'Confirm'}';
+          return 'Confirm daily ENR (${PtwFormatters.fmtDateDmy(dw.date)} ${dw.effectiveStart}–${dw.effectiveEnd})';
         }
       }
       if (role == PtwRole.pic && bi == null) {
         final cw = currentConfirmedDailyWindow(p, now);
         if (cw != null) {
           return 'Book in · window ${cw.effectiveStart}–${cw.effectiveEnd}';
+        }
+        final reqDw = nextPicRequestableDailyWindow(p, now);
+        if (reqDw != null) {
+          return 'Request daily ENR (${PtwFormatters.fmtDateDmy(reqDw.date)} ${reqDw.plannedStart}–${reqDw.plannedEnd})';
         }
       }
     }

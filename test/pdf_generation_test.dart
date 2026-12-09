@@ -142,8 +142,15 @@ void main() {
     );
     expect(String.fromCharCodes(swapBytes.take(4)), '%PDF');
 
-    // 5. ENR Notice (both sample and QR-portal digitally signed)
+    // 5. ENR Notice (Cut line on UP -> auto adjacent Slackness 8 km/h + QR portal signatures)
     final enr = permits.firstWhere((p) => p.id == 's2').copyWith(
+      fields: {
+        ...permits.firstWhere((p) => p.id == 's2').fields,
+        'requested': 'Cut line',
+        'track': 'UP',
+        'stage1Token': 'tok1',
+        'stage2Token': 'tok2',
+      },
       endorse: const EnrEndorsement(
         name: 'Eng. S. Mahmoud',
         date: '08/12/2026',

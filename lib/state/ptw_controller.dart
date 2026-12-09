@@ -493,20 +493,27 @@ class PtwController extends StateNotifier<PtwState> {
     final dt = (enrFormFields['dateTo'] ?? '').toString();
     final tf = (enrFormFields['timeFrom'] ?? '').toString();
     final tt = (enrFormFields['timeTo'] ?? '').toString();
-    final portalToken = PtwHashUtils.h53('$number|$now|${tap.id}');
-    final pinNum = (int.tryParse(PtwHashUtils.h53(portalToken).substring(0, 4), radix: 36) ?? 4829) % 9000 + 1000;
+    final stage1Token = PtwHashUtils.h53('S1|$number|$now|${tap.id}');
+    final tapTrack = tap.strField('track');
+    final mergedForSummary = <String, dynamic>{
+      ...enrFormFields,
+      'track': tapTrack,
+    };
 
     final fields = <String, dynamic>{
       ...enrFormFields,
       'company': PtwEngine.companyName(tap.fields),
       'pic': tap.strField('pic'),
+      'track': tapTrack,
+      'adjacentTrack': PtwEngine.adjacentTrack(tapTrack) ?? '',
+      'enrSummary': PtwEngine.enrSummaryLabel(mergedForSummary, trackOverride: tapTrack),
       'dates': '${PtwFormatters.fmtDateDmy(df)} – ${PtwFormatters.fmtDateDmy(dt)}',
       'times': '${tf.isNotEmpty ? tf : '–'} – ${tt.isNotEmpty ? tt : '–'}',
       'desc': tap.strField('desc'),
       'workDays': tap.workingDays(),
       if (tap.excludedDates().isNotEmpty) 'excludedDates': tap.excludedDates(),
-      'portalToken': portalToken,
-      'portalAccessCode': '$pinNum',
+      'stage1Token': stage1Token,
+      'portalToken': stage1Token,
     };
 
     final enrSig =
@@ -578,9 +585,17 @@ class PtwController extends StateNotifier<PtwState> {
           ? 'ENR Notice returned by resident engineer${channel == 'qr-portal' ? ' (QR Portal)' : ''}'
           : 'ENR Notice endorsed by resident engineer${channel == 'qr-portal' ? ' (QR Portal)' : ''}',
     );
+    final updatedFields = Map<String, dynamic>.from(enr.fields);
+    if (!isReturn) {
+      final stage2Token = PtwHashUtils.h53('S2|${enr.number ?? enr.id}|$now');
+      updatedFields['stage2Token'] = stage2Token;
+      updatedFields['portalToken'] = stage2Token;
+    }
+
     final updated = enr.copyWith(
       status: isReturn ? 'returned' : 'enr-endorsed',
       updated: now,
+      fields: updatedFields,
       endorse: endorse,
       log: [...enr.log, logEntry],
     );
@@ -715,6 +730,8 @@ class PtwController extends StateNotifier<PtwState> {
   Future<void> requestDailyWindow({
     required Permit tap,
     required String windowId,
+    String? requestedStart,
+    String? requestedEnd,
     required HandSignResult sign,
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -723,12 +740,20 @@ class PtwController extends StateNotifier<PtwState> {
     DailyEnrWindow? target;
     final updatedWindows = tap.dailyWindows.map((w) {
       if (w.id == windowId) {
-        target = w;
-        return w.copyWith(
+        final nextStart = (requestedStart != null && requestedStart.trim().isNotEmpty)
+            ? requestedStart.trim()
+            : w.plannedStart;
+        final nextEnd = (requestedEnd != null && requestedEnd.trim().isNotEmpty)
+            ? requestedEnd.trim()
+            : w.plannedEnd;
+        target = w.copyWith(
+          plannedStart: nextStart,
+          plannedEnd: nextEnd,
           status: 'requested',
           requestedAt: now,
           requestedBy: sig,
         );
+        return target!;
       }
       return w;
     }).toList();
@@ -935,9 +960,7 @@ class PtwController extends StateNotifier<PtwState> {
 
     final noteText = (handbackNote != null && handbackNote.trim().isNotEmpty)
         ? handbackNote.trim()
-        : (permit.strField('enrReq') == 'Cut line'
-            ? 'Line handed back'
-            : 'Slackness lifted');
+        : PtwEngine.defaultHandbackNote(permit);
     final hmNow = PtwFormatters.fmtHm(now);
     final updatedWindows = permit.dailyWindows.map((w) {
       final isMatch = (linkedWinId != null && w.id == linkedWinId) ||

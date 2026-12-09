@@ -12,6 +12,7 @@ import '../../state/ptw_controller.dart';
 import '../../theme/alstom_brand_theme.dart';
 import '../widgets/alstom_qr_widget.dart';
 import '../widgets/alstom_widgets.dart';
+import '../widgets/live_block_countdown_banner.dart';
 import '../widgets/pdf_preview_screen.dart';
 import '../widgets/route_timeline.dart';
 import '../widgets/signed_action_helper.dart';
@@ -170,9 +171,7 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
     _bStartCtrl.text = confirmedToday?.effectiveStart ?? '';
     _bEndCtrl.text = confirmedToday?.effectiveEnd ?? '';
     _bWorkersCtrl.text = p.strField('workers');
-    _handbackNoteCtrl.text = p.strField('enrReq') == 'Cut line'
-        ? 'Line handed back'
-        : 'Slackness lifted';
+    _handbackNoteCtrl.text = PtwEngine.defaultHandbackNote(p);
     _bPhoto = null;
     _lookoutsPos = false;
     _trackClear = false;
@@ -360,6 +359,8 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
             ),
           ),
           const SizedBox(height: AlstomSpacing.lg),
+          if (p.type == PermitType.tap && p.openedAt != null)
+            LiveBlockCountdownBanner(permit: p),
           ..._buildActionPanels(context, p, state, ctrl, eff, todo, now),
           if (p.rejection != null && eff == 'rejected') ...[
             AlstomBanner(
@@ -558,17 +559,24 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
 
     if (p.type == PermitType.enr) {
       if (todo != null) {
-        final portalUrl = buildEnrPortalUrl(p);
-        final accessCode = p.strField('portalAccessCode').isNotEmpty
-            ? p.strField('portalAccessCode')
-            : '4829';
+        final stage = p.status == 'enr-endorsed' ? 2 : 1;
+        final portalUrl = stage == 2
+            ? buildEnrStage2Url(p)
+            : buildEnrStage1Url(p);
+        final linkedTap = p.tapId != null
+            ? state.permits.where((x) => x.id == p.tapId).firstOrNull
+            : null;
         panels.add(actionCard(
-          'External ENR Approval Link & QR (Recommended)',
+          stage == 1
+              ? 'Link #1 · ENR Resident Engineer (No Account / No PIN)'
+              : 'Link #2 · ENR Track Engineering (Auto-Generated)',
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Share this QR or link with the ENR engineer (Resident Engineer → Track Engineering). They sign with no app account needed.',
+                stage == 1
+                    ? 'Send Link #1 to the ENR Resident Engineer. Once they sign, Link #2 is automatically generated for Track Engineering.'
+                    : 'Resident Engineer endorsed! Send Link #2 to the Track Engineering Engineer to sign & approve.',
                 style: tt.bodySmall,
               ),
               const SizedBox(height: AlstomSpacing.md),
@@ -579,18 +587,10 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                 children: [
                   AlstomQrCode(data: portalUrl, size: 128),
                   ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 360),
+                    constraints: const BoxConstraints(maxWidth: 380),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          'Access Code: $accessCode',
-                          style: tt.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: AlstomColors.primaryNavy,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
                         SelectableText(
                           portalUrl,
                           style: tt.bodySmall,
@@ -602,27 +602,38 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                           children: [
                             ElevatedButton.icon(
                               onPressed: () {
+                                Share.share(
+                                  buildEnrWhatsAppMessage(
+                                    p,
+                                    linkedTap,
+                                    stage: stage,
+                                  ),
+                                );
+                              },
+                              icon: const Icon(Icons.share_outlined, size: 18),
+                              label: Text(
+                                stage == 1
+                                    ? 'Share Link #1 (WhatsApp)'
+                                    : 'Share Link #2 (WhatsApp)',
+                              ),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: () {
                                 Navigator.of(context).push(
                                   MaterialPageRoute<void>(
                                     builder: (_) => EnrExternalPortalScreen(
                                       enrPermitId: p.id,
+                                      stage: stage,
                                     ),
                                   ),
                                 );
                               },
                               icon: const Icon(Icons.qr_code_scanner, size: 18),
-                              label: const Text('Open External ENR Portal'),
-                            ),
-                            OutlinedButton.icon(
-                              onPressed: () {
-                                Share.share(
-                                  'ALSTOM PTW Online – Master ENR Notice ${p.number ?? p.displayLabel}\n'
-                                  'Link: $portalUrl\n'
-                                  'Access Code: $accessCode',
-                                );
-                              },
-                              icon: const Icon(Icons.share_outlined, size: 18),
-                              label: const Text('Share link & code'),
+                              label: Text(
+                                stage == 1
+                                    ? 'Open Link #1 (Resident Eng.)'
+                                    : 'Open Link #2 (Track Eng.)',
+                              ),
                             ),
                           ],
                         ),
@@ -635,200 +646,222 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
           ),
         ));
         if (p.status == 'enr-sent') {
-          panels.add(actionCard(
-            'Record paper response · Resident Engineer (Fallback)',
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Step 3 · the ENR resident engineer endorses the notice and sends it to track engineering.',
-                  style: tt.bodySmall,
+          panels.add(Padding(
+            padding: const EdgeInsets.only(bottom: AlstomSpacing.lg),
+            child: Card(
+              child: ExpansionTile(
+                title: Text(
+                  'Or record paper response · Resident Engineer (Fallback)',
+                  style: tt.titleMedium,
                 ),
-                const SizedBox(height: AlstomSpacing.md),
-                TextField(
-                  controller: _enrResEngCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Resident engineer name *',
+                childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'Step 3 · the ENR resident engineer endorses the notice and sends it to track engineering.',
+                        style: tt.bodySmall,
+                      ),
+                      const SizedBox(height: AlstomSpacing.md),
+                      TextField(
+                        controller: _enrResEngCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Resident engineer name *',
+                        ),
+                      ),
+                      const SizedBox(height: AlstomSpacing.md),
+                      TextField(
+                        controller: _enrEndDateCtrl,
+                        readOnly: true,
+                        onTap: () => _pickIsoDate(_enrEndDateCtrl),
+                        decoration: const InputDecoration(
+                          labelText: 'Date *',
+                          suffixIcon: Icon(Icons.calendar_today_outlined, size: 18),
+                        ),
+                      ),
+                      const SizedBox(height: AlstomSpacing.md),
+                      TextField(
+                        controller: _enrCommentsCtrl,
+                        maxLines: 2,
+                        decoration: const InputDecoration(labelText: 'Comments'),
+                      ),
+                      const SizedBox(height: AlstomSpacing.md),
+                      TextField(
+                        controller: _enrReturnWhyCtrl,
+                        maxLines: 2,
+                        decoration: const InputDecoration(
+                          labelText: 'Reason (if returned)',
+                        ),
+                      ),
+                      const SizedBox(height: AlstomSpacing.lg),
+                      Wrap(
+                        spacing: AlstomSpacing.md,
+                        runSpacing: AlstomSpacing.sm,
+                        children: [
+                          ElevatedButton(
+                            onPressed: () async {
+                              if (_enrResEngCtrl.text.trim().isEmpty) {
+                                return _toast("Enter the resident engineer's name");
+                              }
+                              await ctrl.endorseOrReturnEnr(
+                                enr: p,
+                                residentEngineerName: _enrResEngCtrl.text,
+                                dateIso: _enrEndDateCtrl.text,
+                                comments: _enrCommentsCtrl.text,
+                                isReturn: false,
+                              );
+                            },
+                            child: const Text('Endorsed and sent to track engineering'),
+                          ),
+                          OutlinedButton(
+                            onPressed: () async {
+                              if (_enrResEngCtrl.text.trim().isEmpty) {
+                                return _toast("Enter the resident engineer's name");
+                              }
+                              if (_enrReturnWhyCtrl.text.trim().isEmpty) {
+                                return _toast('Write the reason');
+                              }
+                              await ctrl.endorseOrReturnEnr(
+                                enr: p,
+                                residentEngineerName: _enrResEngCtrl.text,
+                                dateIso: _enrEndDateCtrl.text,
+                                comments: _enrCommentsCtrl.text,
+                                isReturn: true,
+                                returnReason: _enrReturnWhyCtrl.text,
+                              );
+                            },
+                            child: const Text('Returned by resident engineer'),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
-                ),
-                const SizedBox(height: AlstomSpacing.md),
-                TextField(
-                  controller: _enrEndDateCtrl,
-                  readOnly: true,
-                  onTap: () => _pickIsoDate(_enrEndDateCtrl),
-                  decoration: const InputDecoration(
-                    labelText: 'Date *',
-                    suffixIcon: Icon(Icons.calendar_today_outlined, size: 18),
-                  ),
-                ),
-                const SizedBox(height: AlstomSpacing.md),
-                TextField(
-                  controller: _enrCommentsCtrl,
-                  maxLines: 2,
-                  decoration: const InputDecoration(labelText: 'Comments'),
-                ),
-                const SizedBox(height: AlstomSpacing.md),
-                TextField(
-                  controller: _enrReturnWhyCtrl,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: 'Reason (if returned)',
-                  ),
-                ),
-                const SizedBox(height: AlstomSpacing.lg),
-                Wrap(
-                  spacing: AlstomSpacing.md,
-                  runSpacing: AlstomSpacing.sm,
-                  children: [
-                    ElevatedButton(
-                      onPressed: () async {
-                        if (_enrResEngCtrl.text.trim().isEmpty) {
-                          return _toast("Enter the resident engineer's name");
-                        }
-                        await ctrl.endorseOrReturnEnr(
-                          enr: p,
-                          residentEngineerName: _enrResEngCtrl.text,
-                          dateIso: _enrEndDateCtrl.text,
-                          comments: _enrCommentsCtrl.text,
-                          isReturn: false,
-                        );
-                      },
-                      child: const Text('Endorsed and sent to track engineering'),
-                    ),
-                    OutlinedButton(
-                      onPressed: () async {
-                        if (_enrResEngCtrl.text.trim().isEmpty) {
-                          return _toast("Enter the resident engineer's name");
-                        }
-                        if (_enrReturnWhyCtrl.text.trim().isEmpty) {
-                          return _toast('Write the reason');
-                        }
-                        await ctrl.endorseOrReturnEnr(
-                          enr: p,
-                          residentEngineerName: _enrResEngCtrl.text,
-                          dateIso: _enrEndDateCtrl.text,
-                          comments: _enrCommentsCtrl.text,
-                          isReturn: true,
-                          returnReason: _enrReturnWhyCtrl.text,
-                        );
-                      },
-                      child: const Text('Returned by resident engineer'),
-                    ),
-                  ],
-                ),
-              ],
+                ],
+              ),
             ),
           ));
         } else {
           final decPhoto = PtwImageHelper.decodeDataUrl(_enrAppPhoto);
-          panels.add(actionCard(
-            'Record paper approval · Track Engineering (Fallback)',
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Step 4 · if the ENR track engineering engineer signed on paper, record the decision and attach a photo of the signed copy.',
-                  style: tt.bodySmall,
+          panels.add(Padding(
+            padding: const EdgeInsets.only(bottom: AlstomSpacing.lg),
+            child: Card(
+              child: ExpansionTile(
+                title: Text(
+                  'Or record paper approval · Track Engineering (Fallback)',
+                  style: tt.titleMedium,
                 ),
-                const SizedBox(height: AlstomSpacing.md),
-                TextField(
-                  controller: _enrTrackEngCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Track engineering engineer name *',
-                  ),
-                ),
-                const SizedBox(height: AlstomSpacing.md),
-                TextField(
-                  controller: _enrRefNoCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Official ENR Ref No. (optional)',
-                  ),
-                ),
-                const SizedBox(height: AlstomSpacing.md),
-                TextField(
-                  controller: _enrAppDateCtrl,
-                  readOnly: true,
-                  onTap: () => _pickIsoDate(_enrAppDateCtrl),
-                  decoration: const InputDecoration(
-                    labelText: 'Date *',
-                    suffixIcon: Icon(Icons.calendar_today_outlined, size: 18),
-                  ),
-                ),
-                const SizedBox(height: AlstomSpacing.md),
-                DropdownButtonFormField<String>(
-                  initialValue: _enrAppDecision,
-                  decoration: const InputDecoration(labelText: 'Decision *'),
-                  items: const [
-                    DropdownMenuItem(value: 'Approved', child: Text('Approved')),
-                    DropdownMenuItem(
-                      value: 'Approved with conditions',
-                      child: Text('Approved with conditions'),
-                    ),
-                    DropdownMenuItem(value: 'Rejected', child: Text('Rejected')),
-                  ],
-                  onChanged: (v) {
-                    if (v != null) setState(() => _enrAppDecision = v);
-                  },
-                ),
-                const SizedBox(height: AlstomSpacing.md),
-                TextField(
-                  controller: _enrAppCondCtrl,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: 'Conditions / approved dates and times',
-                  ),
-                ),
-                const SizedBox(height: AlstomSpacing.md),
-                Row(
-                  children: [
-                    OutlinedButton.icon(
-                      onPressed: () async {
-                        final img = await _pickImage();
-                        if (img != null) setState(() => _enrAppPhoto = img);
-                      },
-                      icon: const Icon(Icons.add_a_photo_outlined, size: 18),
-                      label: Text(_enrAppPhoto == null
-                          ? 'Photo of the approved copy'
-                          : 'Replace photo'),
-                    ),
-                    if (decPhoto != null) ...[
-                      const SizedBox(width: AlstomSpacing.md),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: Image.memory(decPhoto, width: 64, height: 48, fit: BoxFit.cover),
+                childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'Step 4 · if the ENR track engineering engineer signed on paper, record the decision and attach a photo of the signed copy.',
+                        style: tt.bodySmall,
+                      ),
+                      const SizedBox(height: AlstomSpacing.md),
+                      TextField(
+                        controller: _enrTrackEngCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Track engineering engineer name *',
+                        ),
+                      ),
+                      const SizedBox(height: AlstomSpacing.md),
+                      TextField(
+                        controller: _enrRefNoCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Official ENR Ref No. (optional)',
+                        ),
+                      ),
+                      const SizedBox(height: AlstomSpacing.md),
+                      TextField(
+                        controller: _enrAppDateCtrl,
+                        readOnly: true,
+                        onTap: () => _pickIsoDate(_enrAppDateCtrl),
+                        decoration: const InputDecoration(
+                          labelText: 'Date *',
+                          suffixIcon: Icon(Icons.calendar_today_outlined, size: 18),
+                        ),
+                      ),
+                      const SizedBox(height: AlstomSpacing.md),
+                      DropdownButtonFormField<String>(
+                        initialValue: _enrAppDecision,
+                        decoration: const InputDecoration(labelText: 'Decision *'),
+                        items: const [
+                          DropdownMenuItem(value: 'Approved', child: Text('Approved')),
+                          DropdownMenuItem(
+                            value: 'Approved with conditions',
+                            child: Text('Approved with conditions'),
+                          ),
+                          DropdownMenuItem(value: 'Rejected', child: Text('Rejected')),
+                        ],
+                        onChanged: (v) {
+                          if (v != null) setState(() => _enrAppDecision = v);
+                        },
+                      ),
+                      const SizedBox(height: AlstomSpacing.md),
+                      TextField(
+                        controller: _enrAppCondCtrl,
+                        maxLines: 2,
+                        decoration: const InputDecoration(
+                          labelText: 'Conditions / approved dates and times',
+                        ),
+                      ),
+                      const SizedBox(height: AlstomSpacing.md),
+                      Row(
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: () async {
+                              final img = await _pickImage();
+                              if (img != null) setState(() => _enrAppPhoto = img);
+                            },
+                            icon: const Icon(Icons.add_a_photo_outlined, size: 18),
+                            label: Text(_enrAppPhoto == null
+                                ? 'Photo of the approved copy'
+                                : 'Replace photo'),
+                          ),
+                          if (decPhoto != null) ...[
+                            const SizedBox(width: AlstomSpacing.md),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: Image.memory(decPhoto, width: 64, height: 48, fit: BoxFit.cover),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: AlstomSpacing.lg),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: ElevatedButton(
+                          onPressed: () async {
+                            if (_enrTrackEngCtrl.text.trim().isEmpty) {
+                              return _toast("Enter the engineer's name");
+                            }
+                            final sign = await ensureSignedForAction(
+                              context: context,
+                              ref: ref,
+                              action: 'enr-approve',
+                            );
+                            if (sign == null) return;
+                            await ctrl.approveEnr(
+                              enr: p,
+                              engineerName: _enrTrackEngCtrl.text,
+                              dateIso: _enrAppDateCtrl.text,
+                              decision: _enrAppDecision,
+                              conditions: _enrAppCondCtrl.text,
+                              enrRefNo: _enrRefNoCtrl.text,
+                              photoBase64: _enrAppPhoto,
+                              sign: sign,
+                            );
+                          },
+                          child: const Text('Save decision'),
+                        ),
                       ),
                     ],
-                  ],
-                ),
-                const SizedBox(height: AlstomSpacing.lg),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: ElevatedButton(
-                    onPressed: () async {
-                      if (_enrTrackEngCtrl.text.trim().isEmpty) {
-                        return _toast("Enter the engineer's name");
-                      }
-                      final sign = await ensureSignedForAction(
-                        context: context,
-                        ref: ref,
-                        action: 'enr-approve',
-                      );
-                      if (sign == null) return;
-                      await ctrl.approveEnr(
-                        enr: p,
-                        engineerName: _enrTrackEngCtrl.text,
-                        dateIso: _enrAppDateCtrl.text,
-                        decision: _enrAppDecision,
-                        conditions: _enrAppCondCtrl.text,
-                        enrRefNo: _enrRefNoCtrl.text,
-                        photoBase64: _enrAppPhoto,
-                        sign: sign,
-                      );
-                    },
-                    child: const Text('Save decision'),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ));
         }
@@ -1143,9 +1176,11 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
       } else if (todo == 'Issue permit') {
         final clashes = PtwEngine.findClashes(p, state.permits, now);
         final enrReq = p.strField('enrReq');
-        final spCount = (enrReq == 'Slackness 8 km/h' ||
-                enrReq == 'Slackness 30 km/h')
-            ? PtwEngine.slackActive(enrReq, state.project, state.permits, now)
+        final hasAutoAdj8 = PtwEngine.hasAutoAdjacentSlackness8(p.fields);
+        final slackKey = hasAutoAdj8 ? 'Slackness 8 km/h' : enrReq;
+        final spCount = (slackKey == 'Slackness 8 km/h' ||
+                slackKey == 'Slackness 30 km/h')
+            ? PtwEngine.slackActive(slackKey, state.project, state.permits, now)
                 .length
             : 0;
         final limitReached = spCount >= 2;
@@ -1188,7 +1223,9 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                 AlstomBanner(
                   tone: AlstomBannerTone.error,
                   child: Text(
-                    '$enrReq is already active at 2 locations. Appendix 4 allows no more at the same time.',
+                    hasAutoAdj8
+                        ? 'Adjacent track Slackness 8 km/h is already active at 2 locations. Appendix 4 allows no more at the same time.'
+                        : '$enrReq is already active at 2 locations. Appendix 4 allows no more at the same time.',
                   ),
                 ),
               ],
@@ -1411,9 +1448,14 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
       final bi = PtwEngine.activeBookIn(p);
       final needEnr = PtwEngine.needsEnr(p);
       final overdueWin = needEnr ? PtwEngine.overdueDailyWindow(p, now) : null;
-      final pmDailyWin = (needEnr && pm && (eff == 'open' || eff == 'overdue'))
-          ? PtwEngine.nextPmActionableDailyWindow(p, now)
-          : null;
+      final picReqWin =
+          (needEnr && role == PtwRole.pic && (eff == 'open' || eff == 'overdue'))
+              ? PtwEngine.nextPicRequestableDailyWindow(p, now)
+              : null;
+      final pmConfirmWin =
+          (needEnr && pm && (eff == 'open' || eff == 'overdue'))
+              ? PtwEngine.nextPmConfirmableDailyWindow(p, now)
+              : null;
 
       if (overdueWin != null) {
         panels.add(Padding(
@@ -1429,15 +1471,15 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
         ));
       }
 
-      if (pmDailyWin != null) {
+      if (picReqWin != null) {
         panels.add(actionCard(
-          'Daily ENR Window (D-1 · ${PtwFormatters.fmtDateDmy(pmDailyWin.date)})',
+          'Request Tomorrow\'s ENR Window · ${PtwFormatters.fmtDateDmy(picReqWin.date)}',
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '${pmDailyWin.requestType} · Planned time: ${pmDailyWin.plannedStart}–${pmDailyWin.plannedEnd} · '
-                'Status: ${pmDailyWin.status == 'planned' ? 'Planned' : 'Requested'}',
+                '${picReqWin.requestType} · Planned time: ${picReqWin.plannedStart}–${picReqWin.plannedEnd}. '
+                'Request this daily window so the Permit Manager confirms it with ENR.',
                 style: tt.bodyMedium,
               ),
               const SizedBox(height: AlstomSpacing.md),
@@ -1445,47 +1487,76 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                 spacing: AlstomSpacing.sm,
                 runSpacing: AlstomSpacing.sm,
                 children: [
-                  if (pmDailyWin.status == 'planned')
-                    OutlinedButton(
-                      onPressed: () async {
-                        final sign = await ensureSignedForAction(
-                          context: context,
-                          ref: ref,
-                          action: 'daily-enr-request',
-                        );
-                        if (sign == null) return;
-                        await ctrl.requestDailyWindow(
-                          tap: p,
-                          windowId: pmDailyWin.id,
-                          sign: sign,
-                        );
-                      },
-                      child: const Text('Mark Requested'),
+                  ElevatedButton(
+                    onPressed: () async {
+                      final sign = await ensureSignedForAction(
+                        context: context,
+                        ref: ref,
+                        action: 'daily-enr-request',
+                      );
+                      if (sign == null) return;
+                      await ctrl.requestDailyWindow(
+                        tap: p,
+                        windowId: picReqWin.id,
+                        sign: sign,
+                      );
+                    },
+                    child: Text(
+                      'Request tomorrow (${picReqWin.plannedStart}–${picReqWin.plannedEnd})',
                     ),
+                  ),
+                  OutlinedButton(
+                    onPressed: () =>
+                        _showRequestDailyWindowDialog(context, p, picReqWin, ctrl),
+                    child: const Text('Adjust time & request'),
+                  ),
+                  TextButton(
+                    onPressed: () => _showSkipDailyWindowDialog(
+                      context,
+                      p,
+                      picReqWin,
+                      ctrl,
+                      cancelledByEnr: false,
+                    ),
+                    child: const Text('No work tomorrow'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ));
+      }
+
+      if (pmConfirmWin != null) {
+        panels.add(actionCard(
+          'Confirm Daily ENR Window · ${PtwFormatters.fmtDateDmy(pmConfirmWin.date)}',
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Requested by PIC${pmConfirmWin.requestedBy != null ? ' (${pmConfirmWin.requestedBy!.name})' : ''}: '
+                '${pmConfirmWin.requestType} · ${pmConfirmWin.plannedStart}–${pmConfirmWin.plannedEnd}.',
+                style: tt.bodyMedium,
+              ),
+              const SizedBox(height: AlstomSpacing.md),
+              Wrap(
+                spacing: AlstomSpacing.sm,
+                runSpacing: AlstomSpacing.sm,
+                children: [
                   ElevatedButton(
                     onPressed: () =>
-                        _showConfirmDailyWindowDialog(context, p, pmDailyWin, ctrl),
+                        _showConfirmDailyWindowDialog(context, p, pmConfirmWin, ctrl),
                     child: const Text('Confirm daily window'),
                   ),
                   OutlinedButton(
                     onPressed: () => _showSkipDailyWindowDialog(
                       context,
                       p,
-                      pmDailyWin,
+                      pmConfirmWin,
                       ctrl,
                       cancelledByEnr: true,
                     ),
                     child: const Text('Cancelled by ENR'),
-                  ),
-                  TextButton(
-                    onPressed: () => _showSkipDailyWindowDialog(
-                      context,
-                      p,
-                      pmDailyWin,
-                      ctrl,
-                      cancelledByEnr: false,
-                    ),
-                    child: const Text('Not used (Contractor)'),
                   ),
                 ],
               ),
@@ -1590,7 +1661,7 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                 },
                 child: Text(
                   needEnr
-                      ? 'Book out · ${p.strField('enrReq') == 'Cut line' ? 'Line handed back' : 'Slackness lifted'}'
+                      ? 'Book out · ${PtwEngine.defaultHandbackNote(p)}'
                       : 'Book out',
                 ),
               ),
@@ -2100,7 +2171,7 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
 
   Widget _buildLinkedEnrBanner(Permit p, List<Permit> all, PtwController ctrl) {
     final e = PtwEngine.enrOf(p, all);
-    final req = p.strField('enrReq');
+    final req = PtwEngine.enrSummaryLabel(p.fields);
     return AlstomBanner(
       tone: AlstomBannerTone.warning,
       child: Wrap(
@@ -2208,7 +2279,13 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
       final tp = p.tapId != null
           ? all.where((x) => x.id == p.tapId).firstOrNull
           : null;
-      addKv('Requested', f['requested'] == 'Other' ? 'Other: ${f['requested_o'] ?? ''}' : p.strField('requested'));
+      addKv(
+        'Requested',
+        PtwEngine.enrSummaryLabel(
+          f,
+          trackOverride: tp?.strField('track') ?? p.strField('track'),
+        ),
+      );
       addKv('Date(s)', p.strField('dates'));
       addKv('Time', p.strField('times'));
       final ann = p.strField('announce');
@@ -2262,7 +2339,7 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
       addKv('Time to', p.strField('timeTo'));
       addKv('Shift', p.strField('shift'));
       addHeader('ENR requirement according to distance d');
-      addKv('ENR requirement', p.strField('enrReq'));
+      addKv('ENR requirement', PtwEngine.enrSummaryLabel(p.fields));
       addHeader('PART 2 · REFERENCED DOCUMENTS AND PERMITS');
       addKv('Approved MS – doc. No. / title / rev.', p.strField('ms'));
       addKv('Approved RA – doc. No. / title / rev.', p.strField('ra'));
@@ -2416,6 +2493,81 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _showRequestDailyWindowDialog(
+    BuildContext context,
+    Permit tap,
+    DailyEnrWindow window,
+    PtwController ctrl,
+  ) async {
+    final startCtrl = TextEditingController(text: window.plannedStart);
+    final endCtrl = TextEditingController(text: window.plannedEnd);
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Request Daily Window · ${PtwFormatters.fmtDateDmy(window.date)}'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(window.requestType),
+            const SizedBox(height: AlstomSpacing.md),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: startCtrl,
+                    decoration: const InputDecoration(labelText: 'From (HH:MM) *'),
+                  ),
+                ),
+                const SizedBox(width: AlstomSpacing.sm),
+                Expanded(
+                  child: TextField(
+                    controller: endCtrl,
+                    decoration: const InputDecoration(labelText: 'To (HH:MM) *'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              if (startCtrl.text.trim().isEmpty || endCtrl.text.trim().isEmpty) {
+                return;
+              }
+              Navigator.pop(ctx, true);
+            },
+            child: const Text('Send Request'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && context.mounted) {
+      final sign = await ensureSignedForAction(
+        context: context,
+        ref: ref,
+        action: 'daily-enr-request',
+      );
+      if (sign != null) {
+        await ctrl.requestDailyWindow(
+          tap: tap,
+          windowId: window.id,
+          requestedStart: startCtrl.text,
+          requestedEnd: endCtrl.text,
+          sign: sign,
+        );
+      }
+    }
+    startCtrl.dispose();
+    endCtrl.dispose();
   }
 
   Future<void> _showConfirmDailyWindowDialog(
@@ -2622,7 +2774,9 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
               () {
                 final w = windows[i];
                 final meta = winMeta(w);
-                final canPmAct = pm && (w.status == 'planned' || w.status == 'requested');
+                final isPic = state.role == PtwRole.pic;
+                final canPicAct = isPic && w.status == 'planned';
+                final canPmAct = pm && (w.status == 'requested' || w.status == 'planned');
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -2650,14 +2804,14 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                       '${w.cancelReason.isNotEmpty ? ' · ${w.cancelReason}' : ''}',
                       style: tt.bodySmall,
                     ),
-                    if (canPmAct) ...[
+                    if (canPicAct || canPmAct) ...[
                       const SizedBox(height: 6),
                       Wrap(
                         spacing: 6,
                         runSpacing: 4,
                         children: [
-                          if (w.status == 'planned')
-                            OutlinedButton(
+                          if (canPicAct) ...[
+                            ElevatedButton(
                               onPressed: () async {
                                 final sign = await ensureSignedForAction(
                                   context: context,
@@ -2671,33 +2825,36 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                                   sign: sign,
                                 );
                               },
-                              child: const Text('Request'),
+                              child: const Text('Request window'),
                             ),
-                          OutlinedButton(
-                            onPressed: () =>
-                                _showConfirmDailyWindowDialog(context, p, w, ctrl),
-                            child: const Text('Confirm'),
-                          ),
-                          TextButton(
-                            onPressed: () => _showSkipDailyWindowDialog(
-                              context,
-                              p,
-                              w,
-                              ctrl,
-                              cancelledByEnr: true,
+                            TextButton(
+                              onPressed: () => _showSkipDailyWindowDialog(
+                                context,
+                                p,
+                                w,
+                                ctrl,
+                                cancelledByEnr: false,
+                              ),
+                              child: const Text('No work'),
                             ),
-                            child: const Text('Cancelled by ENR'),
-                          ),
-                          TextButton(
-                            onPressed: () => _showSkipDailyWindowDialog(
-                              context,
-                              p,
-                              w,
-                              ctrl,
-                              cancelledByEnr: false,
+                          ],
+                          if (canPmAct) ...[
+                            OutlinedButton(
+                              onPressed: () =>
+                                  _showConfirmDailyWindowDialog(context, p, w, ctrl),
+                              child: const Text('Confirm'),
                             ),
-                            child: const Text('Not used'),
-                          ),
+                            TextButton(
+                              onPressed: () => _showSkipDailyWindowDialog(
+                                context,
+                                p,
+                                w,
+                                ctrl,
+                                cancelledByEnr: true,
+                              ),
+                              child: const Text('Cancelled by ENR'),
+                            ),
+                          ],
                         ],
                       ),
                     ],

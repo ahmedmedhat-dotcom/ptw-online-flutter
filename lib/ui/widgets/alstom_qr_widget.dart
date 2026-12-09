@@ -1,14 +1,71 @@
 import 'package:barcode/barcode.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/config/ptw_config.dart';
 import '../../data/models/permit_models.dart';
+import '../../domain/ptw_engine.dart';
 import '../../theme/alstom_brand_theme.dart';
 
-/// Builds the shareable external ENR approval portal link for a Master ENR Notice.
-String buildEnrPortalUrl(Permit enr) {
+String buildEnrStage1Url(Permit enr) {
   final no = Uri.encodeComponent(enr.number ?? enr.id);
-  final token = Uri.encodeComponent(enr.strField('portalToken'));
-  return 'https://ahmedmedhat-dotcom.github.io/ptw-online-flutter/#/enr-approve?no=$no&token=$token';
+  final token = enr.strField('stage1Token').isNotEmpty
+      ? enr.strField('stage1Token')
+      : enr.strField('portalToken');
+  return 'https://ahmedmedhat-dotcom.github.io/ptw-online-flutter/#/enr-approve?stage=1&no=$no&token=${Uri.encodeComponent(token)}';
+}
+
+String buildEnrStage2Url(Permit enr) {
+  final no = Uri.encodeComponent(enr.number ?? enr.id);
+  final token = enr.strField('stage2Token').isNotEmpty
+      ? enr.strField('stage2Token')
+      : enr.strField('portalToken');
+  return 'https://ahmedmedhat-dotcom.github.io/ptw-online-flutter/#/enr-approve?stage=2&no=$no&token=${Uri.encodeComponent(token)}';
+}
+
+/// Returns Stage 2 link once endorsed by the Resident Engineer, otherwise Stage 1 link.
+String buildEnrPortalUrl(Permit enr) {
+  if (enr.status == 'enr-endorsed' &&
+      enr.strField('stage2Token').isNotEmpty) {
+    return buildEnrStage2Url(enr);
+  }
+  return buildEnrStage1Url(enr);
+}
+
+/// Builds a clean bilingual WhatsApp-ready message for Stage 1 or Stage 2 ENR engineers.
+String buildEnrWhatsAppMessage(
+  Permit enr,
+  Permit? tap, {
+  required int stage,
+}) {
+  final proj = kProjects[enr.project]!;
+  final url = stage == 2 ? buildEnrStage2Url(enr) : buildEnrStage1Url(enr);
+  final track = tap?.strField('track') ?? enr.strField('track');
+  final reqSummary = PtwEngine.enrSummaryLabel(
+    enr.fields,
+    trackOverride: track,
+  );
+  final kpLine = tap != null
+      ? 'KP ${tap.strField('kpFrom')} – ${tap.strField('kpTo')} (${tap.strField('line')})'
+      : '';
+
+  if (stage == 2) {
+    final resName = enr.endorse?.name ?? 'Resident Engineer';
+    return 'ALSTOM PTW Online (${proj.prefix}) – Track Engineering Approval\n'
+        'تحية طيبة مهندس هندسة السكة، برجاء مراجعة وتوقيع الإفادة رقم ${enr.number ?? enr.displayLabel}\n'
+        '• Requested: $reqSummary\n'
+        '${kpLine.isNotEmpty ? '• Location: $kpLine\n' : ''}'
+        '• Dates: ${enr.strField('dates')} (${enr.strField('times')})\n'
+        '• Endorsed by Resident Eng.: $resName\n'
+        'رابط التوقيع المباشر (بدون حساب):\n$url';
+  }
+
+  return 'ALSTOM PTW Online (${proj.prefix}) – Resident Engineer Review\n'
+      'تحية طيبة السيد المهندس المقيم، برجاء مراجعة وتوصية الإفادة رقم ${enr.number ?? enr.displayLabel}\n'
+      '• Requested: $reqSummary\n'
+      '${kpLine.isNotEmpty ? '• Location: $kpLine\n' : ''}'
+      '• Dates: ${enr.strField('dates')} (${enr.strField('times')})\n'
+      '• Company / PIC: ${enr.strField('company')} / ${enr.strField('pic')}\n'
+      'رابط التوقيع المباشر (بدون حساب):\n$url';
 }
 
 /// Pure-Dart vector QR code widget with zero platform-view dependencies.
