@@ -52,6 +52,11 @@ void main() {
 
     // 1. Standard 2-page TAP with hand signature, EHS notes + weekly renewal hand signature
     final tap = permits.firstWhere((p) => p.id == 's1').copyWith(
+      fields: {
+        ...permits.firstWhere((p) => p.id == 's1').fields,
+        'enrReq': 'Cut line',
+        'track': 'UP',
+      },
       ehsNotes: 'Ensure continuous banksman supervision and insulated tools.',
       signatures: {
         ...permits.firstWhere((p) => p.id == 's1').signatures,

@@ -1008,7 +1008,12 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                 children: [
                   for (final opt in kEnrRequestedOptions)
                     ChoiceChip(
-                      label: Text(opt),
+                      label: Text(
+                        PtwEngine.enrOptionLabel(
+                          opt,
+                          track: p.strField('track'),
+                        ),
+                      ),
                       selected: _enrReqChoice == opt,
                       selectedColor: AlstomColors.primaryNavy,
                       labelStyle: tt.bodyMedium?.copyWith(
@@ -1020,6 +1025,16 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                     ),
                 ],
               ),
+              if (_enrReqChoice == 'Cut line' &&
+                  PtwEngine.adjacentTrack(p.strField('track')) != null) ...[
+                const SizedBox(height: AlstomSpacing.sm),
+                AlstomBanner(
+                  tone: AlstomBannerTone.info,
+                  child: Text(
+                    'Cut line on ${p.strField('track')} + Slackness 8 km/h on adjacent ${PtwEngine.adjacentTrack(p.strField('track'))} track.',
+                  ),
+                ),
+              ],
               if (_enrReqChoice == 'Other') ...[
                 const SizedBox(height: AlstomSpacing.sm),
                 TextField(

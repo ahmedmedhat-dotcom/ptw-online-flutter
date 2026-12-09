@@ -134,6 +134,23 @@ abstract final class PtwEngine {
     return adjacentTrack(tr) != null;
   }
 
+  /// Option chip label unifying Cut line with adjacent-track Slackness 8 km/h.
+  static String enrOptionLabel(String option, {String? track}) {
+    if (option == 'Cut line') {
+      final tr = (track ?? '').trim();
+      final adj = adjacentTrack(tr);
+      if (adj != null) {
+        return 'Cut line ($tr) + Slackness 8 km/h ($adj)';
+      }
+      if (tr == 'Both') return 'Cut line (UP & DOWN)';
+      return 'Cut line + Slackness 8 km/h (adj. track)';
+    }
+    if (option == 'Slackness 8 km/h') {
+      return 'Slackness 8 km/h (only)';
+    }
+    return option;
+  }
+
   /// Human-readable ENR requirement summary showing automatic adjacent 8 km/h slackness for single-track Cut line.
   static String enrSummaryLabel(
     Map<String, dynamic> fields, {

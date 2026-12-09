@@ -37,6 +37,8 @@ abstract final class TapPdfBuilder {
     final acts = permit.listField('activity');
     final shift = (f['shift'] ?? '').toString();
     final enrReq = (f['enrReq'] ?? '').toString();
+    final hasAutoAdj8 = PtwEngine.hasAutoAdjacentSlackness8(f);
+    final adjTrack = PtwEngine.adjacentTrack(track);
     final swapYN = (f['swapYN'] ?? '').toString();
     final swapNo = (f['swap'] ?? '').toString();
 
@@ -272,9 +274,18 @@ abstract final class TapPdfBuilder {
             ]),
             PdfFormShared.fullWidthBar('ENR requirement according to distance d', light: true),
             PdfFormShared.gridRow([
-              (3, PdfFormShared.checkBox(enrReq == 'None', 'None'), null),
+              (2, PdfFormShared.checkBox(enrReq == 'None', 'None'), null),
               (3, PdfFormShared.checkBox(enrReq == 'Cut line', 'Cut line'), null),
-              (3, PdfFormShared.checkBox(enrReq == 'Slackness 8 km/h', 'Slackness 8 km/h'), null),
+              (
+                4,
+                PdfFormShared.checkBox(
+                  enrReq == 'Slackness 8 km/h' || hasAutoAdj8,
+                  hasAutoAdj8 && adjTrack != null
+                      ? 'Slackness 8 km/h ($adjTrack)'
+                      : 'Slackness 8 km/h',
+                ),
+                null,
+              ),
               (3, PdfFormShared.checkBox(enrReq == 'Slackness 30 km/h', 'Slackness 30 km/h'), null),
             ]),
             PdfFormShared.gridRow([

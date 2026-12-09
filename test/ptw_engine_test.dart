@@ -346,6 +346,18 @@ void main() {
       expect(PtwEngine.adjacentTrack('Both'), isNull);
 
       expect(
+        PtwEngine.enrOptionLabel('Cut line', track: 'UP'),
+        'Cut line (UP) + Slackness 8 km/h (DOWN)',
+      );
+      expect(
+        PtwEngine.enrOptionLabel('Cut line', track: ''),
+        'Cut line + Slackness 8 km/h (adj. track)',
+      );
+      expect(
+        PtwEngine.enrOptionLabel('Slackness 8 km/h', track: 'UP'),
+        'Slackness 8 km/h (only)',
+      );
+      expect(
         PtwEngine.enrSummaryLabel({'enrReq': 'Cut line', 'track': 'UP'}),
         'Cut line (UP) + Slackness 8 km/h (DOWN)',
       );

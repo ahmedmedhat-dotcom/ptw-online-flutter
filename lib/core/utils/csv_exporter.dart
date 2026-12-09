@@ -91,8 +91,13 @@ abstract final class CsvRegisterExporter {
           ? (p.number ?? '')
           : (enr?.number ?? '');
       final enrReq = p.type == PermitType.tap
-          ? p.strField('enrReq')
-          : (p.type == PermitType.enr ? p.strField('requested') : '');
+          ? PtwEngine.enrSummaryLabel(p.fields)
+          : (p.type == PermitType.enr
+              ? PtwEngine.enrSummaryLabel(
+                  p.fields,
+                  trackOverride: linkedTap?.strField('track') ?? p.strField('track'),
+                )
+              : '');
 
       final eff = PtwEngine.effectiveStatus(p, t);
       return RegisterRowData(

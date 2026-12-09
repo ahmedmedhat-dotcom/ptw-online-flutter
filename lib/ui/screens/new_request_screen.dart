@@ -891,18 +891,25 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
                           label: 'ENR requirement *',
                           keyName: 'enrReq',
                           options: kDistanceEnrOptions,
+                          optionLabels: {
+                            for (final o in kDistanceEnrOptions)
+                              o: PtwEngine.enrOptionLabel(o, track: _track),
+                          },
                           value: _enrReq,
                           onChanged: (v) => setState(() => _enrReq = v),
                           hint:
-                              'Set from distance d. The ENR Notice No. and the endorsement date are filled in from the Permit Manager\'s ENR Notice.',
+                              'Set from distance d. Cut line on UP/DOWN includes Slackness 8 km/h on the adjacent track; or pick Slackness 8 km/h (only).',
                         ),
-                        if (_enrReq == 'Cut line' &&
-                            PtwEngine.adjacentTrack(_track) != null) ...[
+                        if (_enrReq == 'Cut line') ...[
                           const SizedBox(height: AlstomSpacing.md),
                           AlstomBanner(
                             tone: AlstomBannerTone.info,
                             child: Text(
-                              'Automatic rule: Cut line on $_track automatically adds Slackness 8 km/h on adjacent ${PtwEngine.adjacentTrack(_track)} track (counts toward Appendix 4 limit of 2 locations).',
+                              PtwEngine.adjacentTrack(_track) != null
+                                  ? 'Automatic rule: Cut line on $_track applies Slackness 8 km/h on adjacent ${PtwEngine.adjacentTrack(_track)} track together (counts toward Appendix 4 limit of 2).'
+                                  : (_track == 'Both'
+                                      ? 'Cut line applies to both UP & DOWN tracks.'
+                                      : 'Select Track (UP or DOWN) to pair Cut line with Slackness 8 km/h on the adjacent track.'),
                             ),
                           ),
                         ],
