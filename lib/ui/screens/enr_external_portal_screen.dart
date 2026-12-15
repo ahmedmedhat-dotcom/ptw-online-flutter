@@ -10,6 +10,8 @@ import '../../core/config/ptw_config.dart';
 import '../../core/services/image_compressor.dart';
 import '../../core/utils/kp_parser.dart';
 import '../../data/models/permit_models.dart';
+import '../../core/logging/error_log.dart';
+import '../../domain/enr_link_policy.dart';
 import '../../domain/ptw_engine.dart';
 import '../../state/ptw_controller.dart';
 import '../../theme/alstom_brand_theme.dart';
@@ -24,11 +26,15 @@ class EnrExternalPortalScreen extends ConsumerStatefulWidget {
   const EnrExternalPortalScreen({
     super.key,
     required this.enrPermitId,
-    this.stage,
+    required this.stage,
+    required this.token,
   });
 
   final String enrPermitId;
-  final int? stage; // 1 = Resident Eng., 2 = Track Eng., null = auto-follow status
+  final int stage; // 1 = Resident Eng. (Link #1), 2 = Track Eng. (Link #2)
+
+  /// Link token; every view and action is checked against it.
+  final String token;
 
   @override
   ConsumerState<EnrExternalPortalScreen> createState() =>
@@ -153,10 +159,18 @@ class _EnrExternalPortalScreenState
         .where((x) => x.id == widget.enrPermitId)
         .firstOrNull;
 
-    if (enr == null) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('ENR External Portal')),
-        body: const Center(child: Text('ENR Notice not found.')),
+    final linkCheck = EnrLinkPolicy.check(
+      enr: enr,
+      stage: widget.stage,
+      token: widget.token,
+      now: DateTime.now(),
+    );
+    final justSigned = _justEndorsedInStage1 && widget.stage == 1;
+    if (enr == null ||
+        linkCheck == EnrLinkCheck.invalid ||
+        (linkCheck == EnrLinkCheck.expired && !justSigned)) {
+      return EnrLinkProblemScreen(
+        expired: enr != null && linkCheck == EnrLinkCheck.expired,
       );
     }
 
@@ -166,8 +180,7 @@ class _EnrExternalPortalScreenState
     final st = statusMeta(enr.status);
     final tt = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
-    final effectiveStage =
-        widget.stage ?? (enr.status == 'enr-endorsed' ? 2 : 1);
+    final effectiveStage = widget.stage;
 
     return Scaffold(
       appBar: AppBar(
@@ -236,19 +249,27 @@ class _EnrExternalPortalScreenState
                 const SizedBox(height: AlstomSpacing.md),
                 _buildNoticeSummaryCard(enr, tap, tt),
                 const SizedBox(height: AlstomSpacing.lg),
-                if (enr.status == 'enr-sent')
-                  effectiveStage == 2
-                      ? _buildWaitingForStage1Card(enr, tap, tt)
-                      : _buildResidentEngineerForm(enr, ctrl, tt, cs)
+                if (linkCheck == EnrLinkCheck.notReady)
+                  _buildWaitingForStage1Card(enr, tap, tt)
+                else if (linkCheck == EnrLinkCheck.valid && effectiveStage == 1)
+                  _buildResidentEngineerForm(enr, ctrl, tt, cs)
                 else if (enr.status == 'enr-endorsed') ...[
                   if (enr.endorse != null) ...[
                     _buildDoneEndorsementCard(enr.endorse!, tt),
                     const SizedBox(height: AlstomSpacing.md),
                   ],
-                  if (_justEndorsedInStage1 || widget.stage == 1)
+                  if (linkCheck == EnrLinkCheck.valid && effectiveStage == 2)
+                    _buildTrackEngineerForm(enr, ctrl, tt, cs)
+                  else if (justSigned)
                     _buildLink2ReadyHandoffCard(enr, tap, tt)
                   else
-                    _buildTrackEngineerForm(enr, ctrl, tt, cs),
+                    const AlstomBanner(
+                      tone: AlstomBannerTone.info,
+                      child: Text(
+                        'Endorsement recorded. Waiting for Track Engineering (Link #2).\n'
+                        'تم تسجيل التوقيع. في انتظار هندسة السكة.',
+                      ),
+                    ),
                 ] else
                   _buildCompletedPortalCard(enr, state.permits, tt),
                 const SizedBox(height: AlstomSpacing.huge),
@@ -356,20 +377,6 @@ class _EnrExternalPortalScreenState
                 'في انتظار توقيع المهندس المقيم على الرابط الأول أولاً.',
               ),
             ),
-            const SizedBox(height: AlstomSpacing.md),
-            ElevatedButton(
-              onPressed: () {
-                Navigator.of(context).pushReplacement(
-                  MaterialPageRoute<void>(
-                    builder: (_) => EnrExternalPortalScreen(
-                      enrPermitId: enr.id,
-                      stage: 1,
-                    ),
-                  ),
-                );
-              },
-              child: const Text('Switch to Link #1 (Resident Engineer)'),
-            ),
           ],
         ),
       ),
@@ -429,20 +436,6 @@ class _EnrExternalPortalScreenState
                             label: const Text(
                               'Send Link #2 (WhatsApp) · إرسال لهندسة السكة',
                             ),
-                          ),
-                          OutlinedButton.icon(
-                            onPressed: () {
-                              Navigator.of(context).pushReplacement(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => EnrExternalPortalScreen(
-                                    enrPermitId: enr.id,
-                                    stage: 2,
-                                  ),
-                                ),
-                              );
-                            },
-                            icon: const Icon(Icons.open_in_new, size: 18),
-                            label: const Text('Open Link #2 (Track Eng.)'),
                           ),
                         ],
                       ),
@@ -600,17 +593,26 @@ class _EnrExternalPortalScreenState
                         return _toast('Draw signature in the box');
                       }
                       setState(() => _busy = true);
-                      final sigPng = await _renderSignaturePngBase64();
-                      await ctrl.endorseOrReturnEnr(
-                        enr: enr,
-                        residentEngineerName: _resNameCtrl.text,
-                        dateIso: PtwFormatters.isoDate(),
-                        comments: _resCommentsCtrl.text,
-                        isReturn: _resReturn,
-                        returnReason: _resReturnWhyCtrl.text,
-                        signatureBase64: sigPng,
-                        channel: 'qr-portal',
-                      );
+                      try {
+                        final sigPng = await _renderSignaturePngBase64();
+                        await ctrl.endorseOrReturnEnr(
+                          enr: enr,
+                          residentEngineerName: _resNameCtrl.text,
+                          dateIso: PtwFormatters.isoDate(),
+                          comments: _resCommentsCtrl.text,
+                          isReturn: _resReturn,
+                          returnReason: _resReturnWhyCtrl.text,
+                          signatureBase64: sigPng,
+                          channel: 'qr-portal',
+                          linkToken: widget.token,
+                        );
+                      } catch (e, st) {
+                        ErrorLog.record('enr-portal.stage1', e, st);
+                        if (mounted) setState(() => _busy = false);
+                        return _toast(
+                          'This link can no longer be signed. Ask the Permit Manager for a new link.',
+                        );
+                      }
                       if (mounted) {
                         setState(() {
                           _busy = false;
@@ -741,20 +743,37 @@ class _EnrExternalPortalScreenState
                       if (_trackNameCtrl.text.trim().isEmpty) {
                         return _toast('Enter Track Engineering engineer name');
                       }
+                      final resName =
+                          (enr.endorse?.name ?? '').trim().toLowerCase();
+                      if (resName.isNotEmpty &&
+                          _trackNameCtrl.text.trim().toLowerCase() == resName) {
+                        return _toast(
+                          'Track Engineering must be a different person from the Resident Engineer',
+                        );
+                      }
                       if (!_hasInk) {
                         return _toast('Draw signature in the box');
                       }
                       setState(() => _busy = true);
-                      final sigPng = await _renderSignaturePngBase64();
-                      await ctrl.approveEnrExternal(
-                        enr: enr,
-                        engineerName: _trackNameCtrl.text,
-                        dateIso: PtwFormatters.isoDate(),
-                        decision: _trackDecision,
-                        conditions: _trackCondCtrl.text,
-                        enrRefNo: _enrRefNoCtrl.text,
-                        signatureBase64: sigPng,
-                      );
+                      try {
+                        final sigPng = await _renderSignaturePngBase64();
+                        await ctrl.approveEnrExternal(
+                          enr: enr,
+                          engineerName: _trackNameCtrl.text,
+                          dateIso: PtwFormatters.isoDate(),
+                          decision: _trackDecision,
+                          conditions: _trackCondCtrl.text,
+                          enrRefNo: _enrRefNoCtrl.text,
+                          signatureBase64: sigPng,
+                          linkToken: widget.token,
+                        );
+                      } catch (e, st) {
+                        ErrorLog.record('enr-portal.stage2', e, st);
+                        if (mounted) setState(() => _busy = false);
+                        return _toast(
+                          'This link can no longer be signed. Ask the Permit Manager for a new link.',
+                        );
+                      }
                       if (mounted) {
                         setState(() {
                           _busy = false;
@@ -889,4 +908,41 @@ class _PortalSigPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _PortalSigPainter oldDelegate) => true;
+}
+
+/// Shown for unknown, tampered, expired or already-replaced ENR links.
+/// Deliberately reveals nothing about the permit.
+class EnrLinkProblemScreen extends StatelessWidget {
+  const EnrLinkProblemScreen({super.key, this.expired = false});
+
+  final bool expired;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: AlstomColors.primaryNavy,
+        foregroundColor: AlstomColors.white,
+        title: const Text('ENR External Portal'),
+      ),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(AlstomSpacing.xl),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: AlstomBanner(
+              tone: AlstomBannerTone.warning,
+              child: Text(
+                expired
+                    ? 'This approval link has expired. Ask the Permit Manager to re-issue it.\n'
+                        'انتهت صلاحية رابط التوقيع. برجاء طلب رابط جديد من مدير التصاريح.'
+                    : 'This approval link is not valid on this device, or it was replaced by a newer link.\n'
+                        'رابط التوقيع غير صالح أو تم استبداله برابط أحدث.',
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

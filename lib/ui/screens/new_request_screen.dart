@@ -512,6 +512,14 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
   }
 
   Future<void> _submit(PtwState state) async {
+    if (state.role != PtwRole.req) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Only the Requester can submit. Switch "Acting as" to Requester.'),
+        ),
+      );
+      return;
+    }
     final editing = state.editingPermit;
     final type = editing?.type ?? state.newType;
     final fields = _validateAndBuildFields(type);

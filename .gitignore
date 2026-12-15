@@ -50,3 +50,18 @@ app.*.map.json
 # Handover package (official internal templates & videos - do not commit to public repo)
 PTW_Antigravity_Package/
 *.apk
+
+# Secrets & signing (never commit)
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.p12
+*.pem
+android/key.properties
+key.properties
+google-services.json
+GoogleService-Info.plist
+firebase_options.dart
+service-account*.json

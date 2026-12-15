@@ -1,26 +1,33 @@
 import 'package:barcode/barcode.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../../core/config/ptw_config.dart';
 import '../../data/models/permit_models.dart';
+import '../../domain/enr_link_policy.dart';
 import '../../domain/ptw_engine.dart';
 import '../../theme/alstom_brand_theme.dart';
 
-String buildEnrStage1Url(Permit enr) {
-  final no = Uri.encodeComponent(enr.number ?? enr.id);
-  final token = enr.strField('stage1Token').isNotEmpty
-      ? enr.strField('stage1Token')
-      : enr.strField('portalToken');
-  return 'https://ahmedmedhat-dotcom.github.io/ptw-online-flutter/#/enr-approve?stage=1&no=$no&token=${Uri.encodeComponent(token)}';
+/// Public address of the deployed app. On the web the current origin/path is
+/// used, so links keep working on a custom domain or localhost.
+const String kDefaultPublicAppUrl =
+    'https://ahmedmedhat-dotcom.github.io/ptw-online-flutter/';
+
+String enrPortalBaseUrl() {
+  if (!kIsWeb) return kDefaultPublicAppUrl;
+  final b = Uri.base;
+  return '${b.scheme}://${b.authority}${b.path}';
 }
 
-String buildEnrStage2Url(Permit enr) {
+String _buildEnrStageUrl(Permit enr, int stage) {
   final no = Uri.encodeComponent(enr.number ?? enr.id);
-  final token = enr.strField('stage2Token').isNotEmpty
-      ? enr.strField('stage2Token')
-      : enr.strField('portalToken');
-  return 'https://ahmedmedhat-dotcom.github.io/ptw-online-flutter/#/enr-approve?stage=2&no=$no&token=${Uri.encodeComponent(token)}';
+  final token = Uri.encodeComponent(EnrLinkPolicy.tokenFor(enr, stage));
+  return '${enrPortalBaseUrl()}#/enr-approve?stage=$stage&no=$no&token=$token';
 }
+
+String buildEnrStage1Url(Permit enr) => _buildEnrStageUrl(enr, 1);
+
+String buildEnrStage2Url(Permit enr) => _buildEnrStageUrl(enr, 2);
 
 /// Returns Stage 2 link once endorsed by the Resident Engineer, otherwise Stage 1 link.
 String buildEnrPortalUrl(Permit enr) {

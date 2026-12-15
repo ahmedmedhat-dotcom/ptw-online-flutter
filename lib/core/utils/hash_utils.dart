@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
+
 /// 53-bit deterministic hash matching `h53`, `pinH`, and `vcode` in `01_App/index.html`.
 /// Prototype-level hashing using 32-bit masked multiplication (`Math.imul` equivalent).
 abstract final class PtwHashUtils {
@@ -47,5 +49,21 @@ abstract final class PtwHashUtils {
       '${jsonEncode(formFields)}|$signerName|$signerRole|$timestampMs',
     );
     return hash.length >= 6 ? hash.substring(hash.length - 6) : hash;
+  }
+
+  /// Keyed 6-char `#CODE`: HMAC-SHA256 over the same payload with a secret key,
+  /// so codes cannot be reproduced without the key. Verify printed codes with
+  /// `SignatureRegistry.findByCode`.
+  static String keyedVerificationCode({
+    required String key,
+    required Map<String, dynamic> formFields,
+    required String signerName,
+    required String signerRole,
+    required int timestampMs,
+  }) {
+    final mac = Hmac(sha256, utf8.encode(key)).convert(
+      utf8.encode('${jsonEncode(formFields)}|$signerName|$signerRole|$timestampMs'),
+    );
+    return mac.toString().substring(0, 6).toUpperCase();
   }
 }

@@ -8,6 +8,7 @@ environment:
 
 dependencies:
   barcode: ^2.2.9
+  crypto: ^3.0.6
   flutter:
     sdk: flutter
   flutter_riverpod: ^2.6.1
@@ -35,3 +36,5 @@ flutter:
     - assets/fonts/Roboto-Italic.ttf
     - assets/fonts/Roboto-BoldItalic.ttf
     - assets/fonts/RobotoMono-Regular.ttf
+    # Bundled Google Fonts (OFL) used by google_fonts offline: Plus Jakarta Sans + Noto Sans
+    - assets/fonts/google/

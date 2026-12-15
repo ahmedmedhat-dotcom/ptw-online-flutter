@@ -1,10 +1,18 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../core/config/ptw_config.dart';
+import '../../core/logging/error_log.dart';
+import '../../core/utils/kp_parser.dart';
 import '../../domain/ptw_engine.dart';
 import '../../state/ptw_controller.dart';
 import '../../theme/alstom_brand_theme.dart';
+import '../widgets/alstom_widgets.dart';
 import 'new_request_screen.dart';
 import 'permits_list_detail_view.dart';
 import 'register_screen.dart';
@@ -24,6 +32,141 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   void dispose() {
     _nameCtrl.dispose();
     super.dispose();
+  }
+
+  void _snack(BuildContext context, String msg) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  Future<void> _exportBackup(BuildContext context, PtwController ctrl) async {
+    try {
+      final json = await ctrl.exportBackup();
+      final stamp = PtwFormatters.isoDate();
+      await Share.shareXFiles(
+        [
+          XFile.fromData(
+            Uint8List.fromList(utf8.encode(json)),
+            mimeType: 'application/json',
+            name: 'ptw-online-backup-$stamp.json',
+          ),
+        ],
+        fileNameOverrides: ['ptw-online-backup-$stamp.json'],
+      );
+    } catch (e, st) {
+      ErrorLog.record('backup.export', e, st);
+      if (!context.mounted) return;
+      await Clipboard.setData(ClipboardData(text: await ctrl.exportBackup()));
+      _snack(context, 'Could not save the file · backup JSON copied to clipboard instead');
+    }
+  }
+
+  Future<void> _importBackup(BuildContext context, PtwController ctrl) async {
+    final textCtrl = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Import backup'),
+        content: SizedBox(
+          width: 520,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Paste the content of a PTW Online backup (.json). All permits on '
+                'this device will be replaced; the current data is kept as a '
+                'device backup first.',
+              ),
+              const SizedBox(height: AlstomSpacing.md),
+              TextField(
+                controller: textCtrl,
+                maxLines: 8,
+                decoration: const InputDecoration(
+                  labelText: 'Backup JSON',
+                  alignLabelWithHint: true,
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Replace with backup'),
+          ),
+        ],
+      ),
+    );
+    final json = textCtrl.text;
+    textCtrl.dispose();
+    if (ok != true || !context.mounted) return;
+    try {
+      final count = await ctrl.importBackup(json);
+      if (context.mounted) _snack(context, 'Backup imported · $count permits');
+    } on FormatException catch (e) {
+      if (context.mounted) _snack(context, 'Import failed: ${e.message}. Nothing was changed.');
+    } catch (e, st) {
+      ErrorLog.record('backup.import', e, st);
+      if (context.mounted) _snack(context, 'Import failed. Nothing was changed.');
+    }
+  }
+
+  Future<void> _copyErrorLog(BuildContext context) async {
+    final entries = await ErrorLog.entries();
+    final text = entries
+        .map((e) =>
+            '${DateTime.fromMillisecondsSinceEpoch(e.timestamp).toIso8601String()} '
+            '[${e.source}] ${e.actor.isNotEmpty ? '(${e.actor}) ' : ''}${e.message}')
+        .join('\n');
+    await Clipboard.setData(ClipboardData(text: text));
+    if (context.mounted) {
+      _snack(context, '${entries.length} error log entries copied');
+    }
+  }
+
+  Future<void> _confirmReset(BuildContext context, PtwController ctrl) async {
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Replace all permits with sample data?'),
+        content: const Text(
+          'Every permit on this device will be replaced by the sample demo '
+          'permits. The current data is kept once as a device backup, but you '
+          'should export a JSON backup first.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop('cancel'),
+            child: const Text('Cancel'),
+          ),
+          OutlinedButton(
+            onPressed: () => Navigator.of(ctx).pop('export'),
+            child: const Text('Export backup first'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AlstomColors.accessibleRed,
+              foregroundColor: AlstomColors.white,
+            ),
+            onPressed: () => Navigator.of(ctx).pop('reset'),
+            child: const Text('Reset to sample data'),
+          ),
+        ],
+      ),
+    );
+    if (!context.mounted) return;
+    if (choice == 'export') {
+      await _exportBackup(context, ctrl);
+      return;
+    }
+    if (choice != 'reset') return;
+    await ctrl.resetDemoData();
+    _snack(context, 'Sample permits restored · previous data kept as device backup');
   }
 
   @override
@@ -66,6 +209,19 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           body: Column(
             children: [
               _buildTopHeader(context, state, ctrl, isWide),
+              if (state.storageError != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AlstomSpacing.lg,
+                    AlstomSpacing.sm,
+                    AlstomSpacing.lg,
+                    0,
+                  ),
+                  child: AlstomBanner(
+                    tone: AlstomBannerTone.error,
+                    child: Text(state.storageError!),
+                  ),
+                ),
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.symmetric(
@@ -259,19 +415,34 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         PopupMenuButton<String>(
           tooltip: 'More options',
           onSelected: (v) async {
-            if (v == 'reset') {
-              await ctrl.resetDemoData();
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Sample permits restored')),
-                );
-              }
+            switch (v) {
+              case 'export':
+                await _exportBackup(context, ctrl);
+              case 'import':
+                await _importBackup(context, ctrl);
+              case 'errors':
+                await _copyErrorLog(context);
+              case 'reset':
+                await _confirmReset(context, ctrl);
             }
           },
           itemBuilder: (_) => const [
             PopupMenuItem(
+              value: 'export',
+              child: Text('Export backup (JSON)'),
+            ),
+            PopupMenuItem(
+              value: 'import',
+              child: Text('Import backup (JSON)'),
+            ),
+            PopupMenuItem(
+              value: 'errors',
+              child: Text('Copy error log'),
+            ),
+            PopupMenuDivider(),
+            PopupMenuItem(
               value: 'reset',
-              child: Text('Reset sample demo data'),
+              child: Text('Reset sample demo data…'),
             ),
           ],
         ),

@@ -13,7 +13,27 @@ abstract interface class PermitRepository {
   Future<Map<String, StoredSignatureProfile>> loadSignatures();
   Future<void> saveSignatures(Map<String, StoredSignatureProfile> signs);
 
+  /// Restores sample data. Implementations must keep a backup of the
+  /// current data first.
   Future<List<Permit>> resetToSample();
+
+  /// Full JSON backup of permits and role names (no PIN hashes).
+  Future<String> exportBackup();
+
+  /// Validates [json] completely, backs up the current data, then replaces it.
+  /// Throws [FormatException] on invalid input without touching stored data.
+  Future<List<Permit>> importBackup(String json);
+}
+
+/// Stored permit data could not be read. The raw data was preserved under a
+/// backup key and nothing was overwritten.
+class PermitStoreCorrupt implements Exception {
+  const PermitStoreCorrupt(this.backupKey, this.cause);
+  final String backupKey;
+  final Object cause;
+
+  @override
+  String toString() => 'PermitStoreCorrupt(backup: $backupKey, cause: $cause)';
 }
 
 /// Auth abstraction so the demo role-switcher can later be replaced by

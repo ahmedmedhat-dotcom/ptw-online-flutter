@@ -23,6 +23,8 @@ void main() {
     });
 
     await tester.pumpWidget(const ProviderScope(child: AlstomPtwOnlineApp()));
+
+    await tester.runAsync(() => GoogleFonts.pendingFonts());
     await tester.pumpAndSettle();
 
     expect(find.text('PTW Online'), findsOneWidget);
@@ -50,6 +52,8 @@ void main() {
     });
 
     await tester.pumpWidget(const ProviderScope(child: AlstomPtwOnlineApp()));
+
+    await tester.runAsync(() => GoogleFonts.pendingFonts());
     await tester.pumpAndSettle();
 
     expect(find.text('PTW Online'), findsOneWidget);

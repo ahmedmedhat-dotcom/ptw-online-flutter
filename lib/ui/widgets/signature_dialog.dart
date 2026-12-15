@@ -6,7 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/services/image_compressor.dart';
-import '../../core/utils/hash_utils.dart';
+import '../../core/security/pin_hasher.dart';
+import '../../core/security/pin_lockout.dart';
 import '../../data/models/permit_models.dart';
 import '../../state/ptw_controller.dart';
 import '../../theme/alstom_brand_theme.dart';
@@ -176,11 +177,37 @@ class _SignatureDialogState extends State<_SignatureDialog> {
     }
 
     final prof = widget.existingProfile;
+    var upgradeLegacyPin = false;
     if (prof != null) {
-      if (PtwHashUtils.pinHash(widget.signerName, pin) != prof.pinHash) {
-        setState(() => _error = 'Wrong PIN');
+      final lockout = PinLockoutStore();
+      final locked = await lockout.lockedFor(widget.signerName);
+      if (locked != null) {
+        if (!mounted) return;
+        setState(() => _error =
+            'Too many wrong PINs. Try again in ${_fmtWait(locked)}.');
         return;
       }
+      setState(() => _submitting = true);
+      final ok = PinHasher.verify(
+        signerName: widget.signerName,
+        pin: pin,
+        stored: prof.pinHash,
+      );
+      if (!ok) {
+        final lock = await lockout.recordFailure(widget.signerName);
+        final left = await lockout.attemptsLeft(widget.signerName);
+        if (!mounted) return;
+        setState(() {
+          _submitting = false;
+          _error = lock != null
+              ? 'Wrong PIN. Locked for ${_fmtWait(lock)}.'
+              : 'Wrong PIN · $left attempt${left == 1 ? '' : 's'} left';
+        });
+        return;
+      }
+      await lockout.recordSuccess(widget.signerName);
+      upgradeLegacyPin = PinHasher.needsUpgrade(prof.pinHash);
+      if (!mounted) return;
     } else {
       if (pin != _pin2.text.trim()) {
         setState(() => _error = 'The two PINs are different');
@@ -197,7 +224,18 @@ class _SignatureDialogState extends State<_SignatureDialog> {
         _drawMode ? await _renderCroppedPngBase64() : prof!.imageBase64;
 
     if (prof == null || (_drawMode && !widget.forceFresh)) {
-      await widget.onPersistProfile(imgBase64, pin);
+      await widget.onPersistProfile(
+        imgBase64,
+        pin,
+        overwritePinIfExists: upgradeLegacyPin,
+      );
+    } else if (upgradeLegacyPin) {
+      // Re-hash a legacy unsalted PIN with PBKDF2, keeping the stored image.
+      await widget.onPersistProfile(
+        prof.imageBase64,
+        pin,
+        overwritePinIfExists: true,
+      );
     }
 
     if (!mounted) return;
@@ -208,6 +246,14 @@ class _SignatureDialogState extends State<_SignatureDialog> {
         pin: pin,
       ),
     );
+  }
+
+  static String _fmtWait(Duration d) {
+    if (d.inMinutes >= 1) {
+      final m = d.inMinutes + (d.inSeconds % 60 > 0 ? 1 : 0);
+      return '$m min';
+    }
+    return '${d.inSeconds.clamp(1, 59)} s';
   }
 
   @override

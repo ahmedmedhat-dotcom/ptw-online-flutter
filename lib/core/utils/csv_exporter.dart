@@ -48,6 +48,13 @@ class RegisterRowData {
 }
 
 abstract final class CsvRegisterExporter {
+  static final RegExp _formulaStart = RegExp(r'^[=+\-@\t\r]');
+
+  /// Prevents CSV/formula injection: a cell that starts with `=`, `+`, `-`,
+  /// `@`, tab or CR is prefixed with `'` so spreadsheets treat it as text.
+  static String neutralizeFormula(String v) =>
+      _formulaStart.hasMatch(v) ? "'$v" : v;
+
   static const List<String> headers = [
     'Permit No.',
     'Type',
@@ -119,7 +126,7 @@ abstract final class CsvRegisterExporter {
   }
 
   static String toCsv(List<RegisterRowData> rows, {bool includeUtf8Bom = false}) {
-    String escapeCell(String v) => '"${v.replaceAll('"', '""')}"';
+    String escapeCell(String v) => '"${neutralizeFormula(v).replaceAll('"', '""')}"';
     final lines = <String>[
       headers.map(escapeCell).join(','),
       ...rows.map((r) => r.toColumns().map(escapeCell).join(',')),

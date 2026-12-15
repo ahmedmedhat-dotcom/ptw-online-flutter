@@ -7,6 +7,7 @@ import '../../core/config/ptw_config.dart';
 import '../../core/services/image_compressor.dart';
 import '../../core/utils/kp_parser.dart';
 import '../../data/models/permit_models.dart';
+import '../../domain/enr_link_policy.dart';
 import '../../domain/ptw_engine.dart';
 import '../../state/ptw_controller.dart';
 import '../../theme/alstom_brand_theme.dart';
@@ -566,6 +567,13 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
         final linkedTap = p.tapId != null
             ? state.permits.where((x) => x.id == p.tapId).firstOrNull
             : null;
+        final linkCheck = EnrLinkPolicy.check(
+          enr: p,
+          stage: stage,
+          token: EnrLinkPolicy.tokenFor(p, stage),
+          now: now,
+        );
+        final linkUsable = linkCheck == EnrLinkCheck.valid;
         panels.add(actionCard(
           stage == 1
               ? 'Link #1 · ENR Resident Engineer (No Account / No PIN)'
@@ -578,6 +586,17 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                     ? 'Send Link #1 to the ENR Resident Engineer. Once they sign, Link #2 is automatically generated for Track Engineering.'
                     : 'Resident Engineer endorsed! Send Link #2 to the Track Engineering Engineer to sign & approve.',
                 style: tt.bodySmall,
+              ),
+              const SizedBox(height: AlstomSpacing.sm),
+              AlstomBanner(
+                tone: linkUsable
+                    ? AlstomBannerTone.info
+                    : AlstomBannerTone.warning,
+                child: Text(
+                  linkUsable
+                      ? 'Single-use link · valid ${EnrLinkPolicy.linkTtl.inDays} days from issue. Re-issuing it disables the old one.'
+                      : 'This link has expired or was issued before secure links existed. Re-issue it before sending.',
+                ),
               ),
               const SizedBox(height: AlstomSpacing.md),
               Wrap(
@@ -601,7 +620,9 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                           runSpacing: 8,
                           children: [
                             ElevatedButton.icon(
-                              onPressed: () {
+                              onPressed: !linkUsable
+                                  ? null
+                                  : () {
                                 Share.share(
                                   buildEnrWhatsAppMessage(
                                     p,
@@ -624,6 +645,7 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                                     builder: (_) => EnrExternalPortalScreen(
                                       enrPermitId: p.id,
                                       stage: stage,
+                                      token: EnrLinkPolicy.tokenFor(p, stage),
                                     ),
                                   ),
                                 );
@@ -634,6 +656,14 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                                     ? 'Open Link #1 (Resident Eng.)'
                                     : 'Open Link #2 (Track Eng.)',
                               ),
+                            ),
+                            TextButton.icon(
+                              onPressed: () async {
+                                await ctrl.reissueEnrLink(enr: p);
+                                _toast('Link #$stage re-issued · the old link no longer works');
+                              },
+                              icon: const Icon(Icons.refresh, size: 18),
+                              label: Text('Re-issue Link #$stage'),
                             ),
                           ],
                         ),

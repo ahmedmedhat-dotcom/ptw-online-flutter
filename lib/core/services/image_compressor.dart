@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:image_picker/image_picker.dart';
 
+import '../logging/error_log.dart';
+
 /// Cross-platform image picker & base64 data-URL helper.
 /// Resizes images to max 900px and JPEG quality 65 (matching `photo()` in prototype).
 abstract final class PtwImageHelper {
@@ -48,7 +50,8 @@ abstract final class PtwImageHelper {
     if (comma < 0) return null;
     try {
       return base64Decode(dataUrl.substring(comma + 1));
-    } catch (_) {
+    } on FormatException catch (e, st) {
+      ErrorLog.record('image.decodeDataUrl', e, st);
       return null;
     }
   }

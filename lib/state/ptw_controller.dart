@@ -2,7 +2,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/ptw_engine.dart';
 import '../core/config/ptw_config.dart';
+import '../core/logging/error_log.dart';
+import '../core/security/pin_hasher.dart';
+import '../core/security/signing_key.dart';
 import '../core/utils/hash_utils.dart';
+import '../domain/access_policy.dart';
+import '../domain/enr_link_policy.dart';
 import '../core/utils/kp_parser.dart';
 import '../../data/models/permit_models.dart';
 import '../../data/repositories/local_permit_repository.dart';
@@ -42,6 +47,7 @@ class PtwState {
     this.permits = const [],
     this.roleNames = const {},
     this.signatures = const {},
+    this.storageError,
   });
 
   final bool loading;
@@ -60,6 +66,9 @@ class PtwState {
   final List<Permit> permits;
   final Map<String, String> roleNames;
   final Map<String, StoredSignatureProfile> signatures;
+
+  /// Set when stored permits could not be read (raw data was preserved).
+  final String? storageError;
 
   String get currentUserName => (roleNames[role.code] ?? '').trim();
 
@@ -103,6 +112,8 @@ class PtwState {
     List<Permit>? permits,
     Map<String, String>? roleNames,
     Map<String, StoredSignatureProfile>? signatures,
+    String? storageError,
+    bool clearStorageError = false,
   }) {
     return PtwState(
       loading: loading ?? this.loading,
@@ -130,6 +141,8 @@ class PtwState {
       permits: permits ?? this.permits,
       roleNames: roleNames ?? this.roleNames,
       signatures: signatures ?? this.signatures,
+      storageError:
+          clearStorageError ? null : (storageError ?? this.storageError),
     );
   }
 }
@@ -148,8 +161,43 @@ class PtwController extends StateNotifier<PtwState> {
 
   final PermitRepository _repo;
 
+  /// Device key for keyed `#CODE`s (see `SigningKeyStore`).
+  String _signingKey = '';
+
+  String _verificationCode({
+    required Map<String, dynamic> formFields,
+    required String signerName,
+    required String signerRole,
+    required int timestampMs,
+  }) =>
+      _signingKey.isEmpty
+          ? PtwHashUtils.verificationCode(
+              formFields: formFields,
+              signerName: signerName,
+              signerRole: signerRole,
+              timestampMs: timestampMs,
+            )
+          : PtwHashUtils.keyedVerificationCode(
+              key: _signingKey,
+              formFields: formFields,
+              signerName: signerName,
+              signerRole: signerRole,
+              timestampMs: timestampMs,
+            );
+
   Future<void> init() async {
-    final permits = await _repo.loadPermits();
+    _signingKey = await SigningKeyStore.loadOrCreate();
+    List<Permit> permits;
+    String? storageError;
+    try {
+      permits = await _repo.loadPermits();
+    } on PermitStoreCorrupt catch (e) {
+      permits = const [];
+      storageError =
+          'Saved permits could not be read. Nothing was deleted: the original '
+          'data was preserved on this device (${e.backupKey}). Import a JSON '
+          'backup or contact support before creating new permits.';
+    }
     final names = await _repo.loadRoleNames();
     final signs = await _repo.loadSignatures();
     state = state.copyWith(
@@ -157,7 +205,30 @@ class PtwController extends StateNotifier<PtwState> {
       permits: permits,
       roleNames: names,
       signatures: signs,
+      storageError: storageError,
     );
+    _syncErrorActor();
+  }
+
+  void _syncErrorActor() {
+    ErrorLog.actor = '${state.role.code} · ${state.currentUserName}';
+  }
+
+  Future<String> exportBackup() => _repo.exportBackup();
+
+  /// Replaces all permits with a validated backup (current data is kept as a
+  /// device backup first). Throws [FormatException] on invalid input.
+  Future<int> importBackup(String json) async {
+    final permits = await _repo.importBackup(json);
+    final names = await _repo.loadRoleNames();
+    state = state.copyWith(
+      permits: permits,
+      roleNames: names,
+      clearSelected: true,
+      clearEditing: true,
+      clearStorageError: true,
+    );
+    return permits.length;
   }
 
   void setProject(ProjectCode project) {
@@ -171,12 +242,14 @@ class PtwController extends StateNotifier<PtwState> {
 
   void setRole(PtwRole role) {
     state = state.copyWith(role: role);
+    _syncErrorActor();
   }
 
   Future<void> setCurrentUserName(String name) async {
     final updated = Map<String, String>.from(state.roleNames);
     updated[state.role.code] = name;
     state = state.copyWith(roleNames: updated);
+    _syncErrorActor();
     await _repo.saveRoleNames(updated);
   }
 
@@ -279,6 +352,7 @@ class PtwController extends StateNotifier<PtwState> {
       permits: seed,
       clearSelected: true,
       clearEditing: true,
+      clearStorageError: true,
     );
   }
 
@@ -294,7 +368,7 @@ class PtwController extends StateNotifier<PtwState> {
     final existing = current[trimmed];
     final pinHash = (existing != null && !overwritePinIfExists)
         ? existing.pinHash
-        : PtwHashUtils.pinHash(trimmed, pin);
+        : PinHasher.hash(pin);
     current[trimmed] = StoredSignatureProfile(
       imageBase64: imageBase64,
       pinHash: pinHash,
@@ -311,7 +385,7 @@ class PtwController extends StateNotifier<PtwState> {
   }) {
     final name = state.currentUserName;
     final role = state.role.code;
-    final v = PtwHashUtils.verificationCode(
+    final v = _verificationCode(
       formFields: formFields,
       signerName: name,
       signerRole: role,
@@ -325,6 +399,30 @@ class PtwController extends StateNotifier<PtwState> {
       isHandDrawn: sign.isHandDrawn,
       verificationCode: v,
     );
+  }
+
+  void _ensure(bool allowed, String action) {
+    if (!allowed) {
+      final err = PtwAccessDenied(action, state.role);
+      ErrorLog.record('access', err);
+      throw err;
+    }
+  }
+
+  /// External-portal actions carry no role: the link token is the credential.
+  void _ensureLink(Permit enr, int stage, String token, String action) {
+    final current = state.permits.where((p) => p.id == enr.id).firstOrNull;
+    final result = EnrLinkPolicy.check(
+      enr: current,
+      stage: stage,
+      token: token,
+      now: DateTime.now(),
+    );
+    if (result != EnrLinkCheck.valid) {
+      final err = StateError('ENR link rejected for "$action": ${result.name}');
+      ErrorLog.record('enr-link', err);
+      throw err;
+    }
   }
 
   LogEntry _logEntry(int timestamp, String what) => LogEntry(
@@ -353,6 +451,7 @@ class PtwController extends StateNotifier<PtwState> {
     required Map<String, dynamic> fields,
     required HandSignResult sign,
   }) async {
+    _ensure(PtwAccessPolicy.canSubmit(state.role), 'submit');
     final now = DateTime.now().millisecondsSinceEpoch;
     final sig = _buildStampedSig(formFields: fields, sign: sign, timestamp: now);
     final p = Permit(
@@ -381,6 +480,7 @@ class PtwController extends StateNotifier<PtwState> {
     required Map<String, dynamic> updatedFields,
     required HandSignResult sign,
   }) async {
+    _ensure(PtwAccessPolicy.canSubmit(state.role) && existing.status == 'rejected', 'resubmit');
     final now = DateTime.now().millisecondsSinceEpoch;
     final sig =
         _buildStampedSig(formFields: updatedFields, sign: sign, timestamp: now);
@@ -412,6 +512,7 @@ class PtwController extends StateNotifier<PtwState> {
     HostApprovalInfo? hostInfo,
     String? ehsNotes,
   }) async {
+    _ensure(PtwAccessPolicy.canApprove(state.role, permit), 'approve');
     final now = DateTime.now().millisecondsSinceEpoch;
     final key = switch (state.role) {
       PtwRole.pic => 'pic',
@@ -455,6 +556,7 @@ class PtwController extends StateNotifier<PtwState> {
     required String reason,
     required HandSignResult sign,
   }) async {
+    _ensure(PtwAccessPolicy.canReject(state.role, permit), 'reject');
     final now = DateTime.now().millisecondsSinceEpoch;
     final sig =
         _buildStampedSig(formFields: permit.fields, sign: sign, timestamp: now);
@@ -481,6 +583,7 @@ class PtwController extends StateNotifier<PtwState> {
     required Map<String, dynamic> enrFormFields,
     required HandSignResult sign,
   }) async {
+    _ensure(PtwAccessPolicy.isPm(state.role, tap) && tap.status == 'pm', 'create ENR notice');
     final now = DateTime.now().millisecondsSinceEpoch;
     final oldEnr = PtwEngine.enrOf(tap, state.permits);
     final number = PtwEngine.nextPermitNumber(
@@ -493,7 +596,7 @@ class PtwController extends StateNotifier<PtwState> {
     final dt = (enrFormFields['dateTo'] ?? '').toString();
     final tf = (enrFormFields['timeFrom'] ?? '').toString();
     final tt = (enrFormFields['timeTo'] ?? '').toString();
-    final stage1Token = PtwHashUtils.h53('S1|$number|$now|${tap.id}');
+    final stage1Link = EnrLinkPolicy.issue(1, now);
     final tapTrack = tap.strField('track');
     final mergedForSummary = <String, dynamic>{
       ...enrFormFields,
@@ -512,8 +615,7 @@ class PtwController extends StateNotifier<PtwState> {
       'desc': tap.strField('desc'),
       'workDays': tap.workingDays(),
       if (tap.excludedDates().isNotEmpty) 'excludedDates': tap.excludedDates(),
-      'stage1Token': stage1Token,
-      'portalToken': stage1Token,
+      ...stage1Link,
     };
 
     final enrSig =
@@ -553,11 +655,20 @@ class PtwController extends StateNotifier<PtwState> {
     String returnReason = '',
     String? signatureBase64,
     String channel = 'paper',
+    String linkToken = '',
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
+    if (channel == 'qr-portal') {
+      _ensureLink(enr, 1, linkToken, 'endorse ENR (Link #1)');
+    } else {
+      _ensure(
+        PtwAccessPolicy.isPm(state.role, enr) && enr.status == 'enr-sent',
+        'record ENR endorsement',
+      );
+    }
     final cleanName = residentEngineerName.trim();
     final vCode = (channel == 'qr-portal' && signatureBase64 != null)
-        ? PtwHashUtils.verificationCode(
+        ? _verificationCode(
             formFields: enr.fields,
             signerName: cleanName,
             signerRole: 'ENR',
@@ -587,9 +698,10 @@ class PtwController extends StateNotifier<PtwState> {
     );
     final updatedFields = Map<String, dynamic>.from(enr.fields);
     if (!isReturn) {
-      final stage2Token = PtwHashUtils.h53('S2|${enr.number ?? enr.id}|$now');
-      updatedFields['stage2Token'] = stage2Token;
-      updatedFields['portalToken'] = stage2Token;
+      updatedFields.addAll(EnrLinkPolicy.issue(2, now));
+    }
+    if (channel == 'qr-portal') {
+      updatedFields[EnrLinkPolicy.stage1UsedKey] = now;
     }
 
     final updated = enr.copyWith(
@@ -598,6 +710,24 @@ class PtwController extends StateNotifier<PtwState> {
       fields: updatedFields,
       endorse: endorse,
       log: [...enr.log, logEntry],
+    );
+    await _upsertPermits([updated]);
+  }
+
+  /// PM re-issues the open stage's link (new token, new expiry). The old link
+  /// stops working immediately.
+  Future<void> reissueEnrLink({required Permit enr}) async {
+    final stage = switch (enr.status) {
+      'enr-sent' => 1,
+      'enr-endorsed' => 2,
+      _ => 0,
+    };
+    _ensure(PtwAccessPolicy.isPm(state.role, enr) && stage != 0, 'reissue ENR link');
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final updated = enr.copyWith(
+      updated: now,
+      fields: {...enr.fields, ...EnrLinkPolicy.issue(stage, now)},
+      log: [...enr.log, _logEntry(now, 'ENR Link #$stage re-issued')],
     );
     await _upsertPermits([updated]);
   }
@@ -612,6 +742,7 @@ class PtwController extends StateNotifier<PtwState> {
     String? photoBase64,
     required HandSignResult sign,
   }) async {
+    _ensure(PtwAccessPolicy.isPm(state.role, enr) && const {'enr-sent', 'enr-endorsed'}.contains(enr.status), 'record ENR response');
     final now = DateTime.now().millisecondsSinceEpoch;
     final recSig =
         _buildStampedSig(formFields: enr.fields, sign: sign, timestamp: now);
@@ -650,10 +781,12 @@ class PtwController extends StateNotifier<PtwState> {
     required String conditions,
     String? enrRefNo,
     required String signatureBase64,
+    required String linkToken,
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
+    _ensureLink(enr, 2, linkToken, 'approve ENR (Link #2)');
     final cleanName = engineerName.trim();
-    final vCode = PtwHashUtils.verificationCode(
+    final vCode = _verificationCode(
       formFields: enr.fields,
       signerName: cleanName,
       signerRole: 'ENR',
@@ -670,9 +803,12 @@ class PtwController extends StateNotifier<PtwState> {
       verificationCode: vCode,
       channel: 'qr-portal',
     );
+    final usedFields = Map<String, dynamic>.from(enr.fields)
+      ..[EnrLinkPolicy.stage2UsedKey] = now;
     final updated = enr.copyWith(
       status: decision == 'Rejected' ? 'enr-rejected' : 'approved',
       updated: now,
+      fields: usedFields,
       approval: approval,
       log: [
         ...enr.log,
@@ -691,6 +827,7 @@ class PtwController extends StateNotifier<PtwState> {
     required Permit permit,
     required HandSignResult sign,
   }) async {
+    _ensure(PtwAccessPolicy.canIssue(state.role, permit, state.permits), 'issue');
     final now = DateTime.now().millisecondsSinceEpoch;
     final number = PtwEngine.nextPermitNumber(
       permit.project,
@@ -734,6 +871,7 @@ class PtwController extends StateNotifier<PtwState> {
     String? requestedEnd,
     required HandSignResult sign,
   }) async {
+    _ensure(PtwAccessPolicy.canPicOrPm(state.role, tap), 'request daily ENR');
     final now = DateTime.now().millisecondsSinceEpoch;
     final sig =
         _buildStampedSig(formFields: tap.fields, sign: sign, timestamp: now);
@@ -783,6 +921,7 @@ class PtwController extends StateNotifier<PtwState> {
     String? photoBase64,
     required HandSignResult sign,
   }) async {
+    _ensure(PtwAccessPolicy.isPm(state.role, tap), 'confirm daily ENR');
     final now = DateTime.now().millisecondsSinceEpoch;
     final sig =
         _buildStampedSig(formFields: tap.fields, sign: sign, timestamp: now);
@@ -825,6 +964,7 @@ class PtwController extends StateNotifier<PtwState> {
     required bool cancelledByEnr,
     required String reason,
   }) async {
+    _ensure(PtwAccessPolicy.canPicOrPm(state.role, tap), 'cancel daily ENR');
     final now = DateTime.now().millisecondsSinceEpoch;
     final nextStatus = cancelledByEnr ? 'cancelled-enr' : 'not-used';
     DailyEnrWindow? target;
@@ -865,6 +1005,7 @@ class PtwController extends StateNotifier<PtwState> {
     String? photoBase64,
     String? dailyWindowId,
   }) async {
+    _ensure(state.role == PtwRole.pic, 'book in');
     final now = DateTime.now().millisecondsSinceEpoch;
     final matchedWindowId = dailyWindowId ??
         PtwEngine.currentConfirmedDailyWindow(permit, DateTime.now())?.id;
@@ -894,6 +1035,7 @@ class PtwController extends StateNotifier<PtwState> {
     required Permit permit,
     required HandSignResult sign,
   }) async {
+    _ensure(PtwAccessPolicy.isPm(state.role, permit), 'give go-ahead');
     final now = DateTime.now().millisecondsSinceEpoch;
     final sig =
         _buildStampedSig(formFields: permit.fields, sign: sign, timestamp: now);
@@ -929,6 +1071,7 @@ class PtwController extends StateNotifier<PtwState> {
     required Permit permit,
     String? handbackNote,
   }) async {
+    _ensure(state.role == PtwRole.pic, 'book out');
     final nowDt = DateTime.now();
     final now = nowDt.millisecondsSinceEpoch;
     var isLate = false;
@@ -993,6 +1136,7 @@ class PtwController extends StateNotifier<PtwState> {
     required Permit permit,
     required HandSignResult sign,
   }) async {
+    _ensure(PtwAccessPolicy.isPm(state.role, permit), 'record book-out');
     final now = DateTime.now().millisecondsSinceEpoch;
     final sig =
         _buildStampedSig(formFields: permit.fields, sign: sign, timestamp: now);
@@ -1034,6 +1178,7 @@ class PtwController extends StateNotifier<PtwState> {
     String? workers,
     required HandSignResult sign,
   }) async {
+    _ensure(PtwAccessPolicy.canSignRenewal(state.role, permit), 'sign weekly renewal');
     final now = DateTime.now().millisecondsSinceEpoch;
     final sig =
         _buildStampedSig(formFields: permit.fields, sign: sign, timestamp: now);
@@ -1074,6 +1219,7 @@ class PtwController extends StateNotifier<PtwState> {
     List<AreaConditionItem>? updatedConditions,
     required HandSignResult sign,
   }) async {
+    _ensure(state.role == PtwRole.pic, 'request closure');
     final now = DateTime.now().millisecondsSinceEpoch;
     final fields = Map<String, dynamic>.from(permit.fields);
     if (permit.type == PermitType.swap && updatedConditions != null) {
@@ -1106,6 +1252,7 @@ class PtwController extends StateNotifier<PtwState> {
     required Permit permit,
     required HandSignResult sign,
   }) async {
+    _ensure(PtwAccessPolicy.canConfirmClose(state.role, permit), 'confirm close');
     final now = DateTime.now().millisecondsSinceEpoch;
     final sig =
         _buildStampedSig(formFields: permit.fields, sign: sign, timestamp: now);
@@ -1140,6 +1287,7 @@ class PtwController extends StateNotifier<PtwState> {
     required String reason,
     required HandSignResult sign,
   }) async {
+    _ensure(PtwAccessPolicy.canSuspend(state.role, permit), 'suspend');
     final now = DateTime.now().millisecondsSinceEpoch;
     final sig =
         _buildStampedSig(formFields: permit.fields, sign: sign, timestamp: now);
@@ -1162,6 +1310,7 @@ class PtwController extends StateNotifier<PtwState> {
   }
 
   Future<void> resumePermit({required Permit permit}) async {
+    _ensure(PtwAccessPolicy.isPm(state.role, permit), 'resume');
     final now = DateTime.now().millisecondsSinceEpoch;
     final updated = permit.copyWith(
       status: 'open',
@@ -1177,6 +1326,7 @@ class PtwController extends StateNotifier<PtwState> {
     String extraReason = '',
     required HandSignResult sign,
   }) async {
+    _ensure(PtwAccessPolicy.canCancelOpen(state.role, permit), 'cancel');
     final now = DateTime.now().millisecondsSinceEpoch;
     final baseWhy = reasonCategory.trim().isNotEmpty
         ? reasonCategory.trim()
