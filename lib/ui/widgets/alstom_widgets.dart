@@ -282,15 +282,20 @@ class AlstomPermitListCard extends StatelessWidget {
   const AlstomPermitListCard({
     super.key,
     required this.permit,
-    required this.allPermits,
-    required this.activeRole,
+    required this.todo,
+    required this.linkedTapNumber,
     required this.selected,
     required this.onTap,
   });
 
   final Permit permit;
-  final List<Permit> allPermits;
-  final PtwRole activeRole;
+
+  /// Precomputed by the list (`PtwEngine.todosForRole`) so the card does not
+  /// scan every permit on each build.
+  final String? todo;
+
+  /// For an ENR card: the number of its TAP, if known.
+  final String? linkedTapNumber;
   final bool selected;
   final VoidCallback onTap;
 
@@ -301,13 +306,13 @@ class AlstomPermitListCard extends StatelessWidget {
     final tt = Theme.of(context).textTheme;
     final eff = PtwEngine.effectiveStatus(permit, now);
     final st = statusMeta(eff);
-    final todo = PtwEngine.todoForRole(permit, activeRole, allPermits, now);
+    final todo = this.todo;
 
     final loc = switch (permit.type) {
       PermitType.tap =>
         'KP ${permit.strField('kpFrom')} – ${permit.strField('kpTo')} · ${permit.strField('track')}',
       PermitType.enr =>
-        'Linked ${allPermits.where((x) => x.id == permit.tapId).firstOrNull?.number ?? 'TAP'}',
+        'Linked ${linkedTapNumber ?? 'TAP'}',
       _ => '${permit.strField('building')} · ${permit.strField('room')}',
     };
 

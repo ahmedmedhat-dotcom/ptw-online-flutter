@@ -1594,6 +1594,7 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
                     bytes,
                     width: 64,
                     height: 48,
+                    cacheWidth: 192,
                     fit: BoxFit.cover,
                   ),
                 ),

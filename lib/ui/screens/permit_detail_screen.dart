@@ -887,7 +887,7 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                             ClipRRect(
                               borderRadius: BorderRadius.circular(8),
                               child: Image.memory(decPhoto,
-                                  width: 64, height: 48, fit: BoxFit.cover),
+                                  width: 64, height: 48, cacheWidth: 192, fit: BoxFit.cover),
                             ),
                           ],
                         ],
@@ -1669,7 +1669,8 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                 const SizedBox(height: AlstomSpacing.sm),
                 ClipRRect(
                   borderRadius: BorderRadius.circular(8),
-                  child: Image.memory(bpImg, height: 140, fit: BoxFit.contain),
+                  child: Image.memory(bpImg,
+                      height: 140, cacheHeight: 420, fit: BoxFit.contain),
                 ),
               ],
               const SizedBox(height: AlstomSpacing.md),
@@ -1896,7 +1897,7 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                     ClipRRect(
                       borderRadius: BorderRadius.circular(8),
                       child: Image.memory(bpImg,
-                          width: 64, height: 48, fit: BoxFit.cover),
+                          width: 64, height: 48, cacheWidth: 192, fit: BoxFit.cover),
                     ),
                   ],
                 ],
@@ -2079,6 +2080,7 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                             PtwImageHelper.decodeDataUrl(_condAfterPhotos[i])!,
                             width: 64,
                             height: 48,
+                            cacheWidth: 192,
                             fit: BoxFit.cover,
                           ),
                         ),
@@ -2629,7 +2631,8 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                 const SizedBox(height: 8),
                 ClipRRect(
                   borderRadius: BorderRadius.circular(8),
-                  child: Image.memory(photo, height: 150, fit: BoxFit.contain),
+                  child: Image.memory(photo,
+                      height: 150, cacheHeight: 450, fit: BoxFit.contain),
                 ),
               ],
             ],
@@ -2792,7 +2795,7 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                       if (photoBytes != null) ...[
                         const SizedBox(width: 8),
                         Image.memory(photoBytes,
-                            width: 48, height: 36, fit: BoxFit.cover),
+                            width: 48, height: 36, cacheWidth: 144, fit: BoxFit.cover),
                       ],
                     ],
                   ),

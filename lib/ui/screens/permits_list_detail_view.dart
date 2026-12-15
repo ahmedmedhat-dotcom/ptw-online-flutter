@@ -55,11 +55,14 @@ class _PermitsListDetailViewState extends ConsumerState<PermitsListDetailView> {
     final projectPermits = state.projectPermits.toList()
       ..sort((a, b) => b.updated.compareTo(a.updated));
 
+    final todos =
+        PtwEngine.todosForRole(projectPermits, state.role, state.permits, now);
+    final numberById = {for (final x in state.permits) x.id: x.number};
+
     List<Permit> filtered;
     if (widget.tasksOnly) {
-      filtered = projectPermits
-          .where((p) => PtwEngine.todoForRole(p, state.role, state.permits, now) != null)
-          .toList();
+      filtered =
+          projectPermits.where((p) => todos.containsKey(p.id)).toList();
     } else {
       final q = state.searchQuery.trim().toLowerCase();
       filtered = projectPermits.where((p) {
@@ -162,8 +165,15 @@ class _PermitsListDetailViewState extends ConsumerState<PermitsListDetailView> {
           ],
         );
 
-        final listView = filtered.isEmpty
-            ? Card(
+        Widget cardFor(Permit p) => AlstomPermitListCard(
+              permit: p,
+              todo: todos[p.id],
+              linkedTapNumber: p.tapId == null ? null : numberById[p.tapId],
+              selected: selected?.id == p.id,
+              onTap: () => ctrl.selectPermit(p.id),
+            );
+
+        final Widget emptyCard = Card(
                 child: Padding(
                   padding: const EdgeInsets.all(AlstomSpacing.xl),
                   child: Center(
@@ -174,38 +184,47 @@ class _PermitsListDetailViewState extends ConsumerState<PermitsListDetailView> {
                     ),
                   ),
                 ),
-              )
+              );
+
+        final listView = filtered.isEmpty
+            ? emptyCard
             : ListView.separated(
-                shrinkWrap: !isWide,
-                physics: isWide
-                    ? const AlwaysScrollableScrollPhysics()
-                    : const NeverScrollableScrollPhysics(),
                 itemCount: filtered.length,
                 separatorBuilder: (_, __) =>
                     const SizedBox(height: AlstomSpacing.sm),
-                itemBuilder: (ctx, i) {
-                  final p = filtered[i];
-                  return AlstomPermitListCard(
-                    permit: p,
-                    allPermits: state.permits,
-                    activeRole: state.role,
-                    selected: selected?.id == p.id,
-                    onTap: () => ctrl.selectPermit(p.id),
-                  );
-                },
+                itemBuilder: (ctx, i) => cardFor(filtered[i]),
               );
 
         if (!isWide) {
-          return SingleChildScrollView(
-            padding: const EdgeInsets.all(AlstomSpacing.lg),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                headerBlock,
-                const SizedBox(height: AlstomSpacing.md),
-                listView,
-              ],
-            ),
+          // Lazy on phones too: only the visible cards are built.
+          return CustomScrollView(
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(
+                  AlstomSpacing.lg,
+                  AlstomSpacing.lg,
+                  AlstomSpacing.lg,
+                  AlstomSpacing.md,
+                ),
+                sliver: SliverToBoxAdapter(child: headerBlock),
+              ),
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(
+                  AlstomSpacing.lg,
+                  0,
+                  AlstomSpacing.lg,
+                  AlstomSpacing.lg,
+                ),
+                sliver: filtered.isEmpty
+                    ? SliverToBoxAdapter(child: emptyCard)
+                    : SliverList.separated(
+                        itemCount: filtered.length,
+                        separatorBuilder: (_, __) =>
+                            const SizedBox(height: AlstomSpacing.sm),
+                        itemBuilder: (ctx, i) => cardFor(filtered[i]),
+                      ),
+              ),
+            ],
           );
         }
 

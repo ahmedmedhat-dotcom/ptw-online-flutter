@@ -437,5 +437,16 @@ void main() {
       expect(brief, contains('8 km/h (1/2)'));
       expect(brief, contains('Cut line (UP) + Slackness 8 km/h (DOWN)'));
     });
+    test('todosForRole matches todoForRole for every permit and role', () {
+      final now = DateTime.now();
+      final permits = buildSamplePermits(now);
+      for (final role in PtwRole.values) {
+        final batch = PtwEngine.todosForRole(permits, role, permits, now);
+        for (final p in permits) {
+          expect(batch[p.id], PtwEngine.todoForRole(p, role, permits, now),
+              reason: '${p.id} as ${role.name}');
+        }
+      }
+    });
   });
 }

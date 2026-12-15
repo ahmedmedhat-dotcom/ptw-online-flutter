@@ -244,12 +244,12 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       );
     }
 
-    final taskCount = state.projectPermits
-        .where(
-          (p) =>
-              PtwEngine.todoForRole(p, state.role, state.permits, now) != null,
-        )
-        .length;
+    final taskCount = PtwEngine.todosForRole(
+      state.projectPermits,
+      state.role,
+      state.permits,
+      now,
+    ).length;
 
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;

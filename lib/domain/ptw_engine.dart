@@ -649,6 +649,30 @@ abstract final class PtwEngine {
     return '$prefix${(maxNum + 1).toString().padLeft(4, '0')}';
   }
 
+  /// `todoForRole` for many permits at once. Indexes the ENR Notices by TAP
+  /// a single time, so a list of n permits costs O(n) instead of O(n²).
+  /// Returns permit id -> todo text, only for permits that have one.
+  static Map<String, String> todosForRole(
+    Iterable<Permit> permits,
+    PtwRole role,
+    List<Permit> all,
+    DateTime now,
+  ) {
+    final enrsByTap = <String, List<Permit>>{};
+    for (final x in all) {
+      final tap = x.tapId;
+      if (x.type == PermitType.enr && tap != null) {
+        (enrsByTap[tap] ??= <Permit>[]).add(x);
+      }
+    }
+    final out = <String, String>{};
+    for (final p in permits) {
+      final t = todoForRole(p, role, enrsByTap[p.id] ?? const <Permit>[], now);
+      if (t != null) out[p.id] = t;
+    }
+    return out;
+  }
+
   static String? todoForRole(
     Permit p,
     PtwRole role,
