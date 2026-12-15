@@ -13,11 +13,24 @@ import '../../state/ptw_controller.dart';
 import '../../theme/alstom_brand_theme.dart';
 import '../widgets/alstom_widgets.dart';
 
-class RegisterScreen extends ConsumerWidget {
+class RegisterScreen extends ConsumerStatefulWidget {
   const RegisterScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<RegisterScreen> createState() => _RegisterScreenState();
+}
+
+class _RegisterScreenState extends ConsumerState<RegisterScreen> {
+  /// Rows drawn on screen; the CSV export always has every row.
+  static const _pageSize = 50;
+  int _shown = _pageSize;
+
+  static final _eventPattern = RegExp(
+    r'Opened|Closed|Suspended|Cancelled|Restarted|ENR Notice',
+  );
+
+  @override
+  Widget build(BuildContext context) {
     final state = ref.watch(ptwControllerProvider);
     final ctrl = ref.read(ptwControllerProvider.notifier);
     final proj = kProjects[state.project]!;
@@ -26,11 +39,10 @@ class RegisterScreen extends ConsumerWidget {
       allPermits: state.permits,
     );
 
+    final visibleRows = rows.take(_shown).toList();
     final events = state.projectPermits
         .expand((p) => p.log
-            .where((l) => RegExp(
-                  r'Opened|Closed|Suspended|Cancelled|Restarted|ENR Notice',
-                ).hasMatch(l.what))
+            .where((l) => _eventPattern.hasMatch(l.what))
             .map((l) => (l, p.displayLabel)))
         .toList()
       ..sort((a, b) => b.$1.timestamp.compareTo(a.$1.timestamp));
@@ -120,7 +132,7 @@ class RegisterScreen extends ConsumerWidget {
                   builder: (context, constraints) {
                     if (constraints.maxWidth < 700) {
                       return _MobileRegisterCards(
-                        rows: rows,
+                        rows: visibleRows,
                         onOpenPermit: (id) => ctrl.selectPermit(
                           id,
                           switchToPermitsIfNeeded: true,
@@ -143,7 +155,7 @@ class RegisterScreen extends ConsumerWidget {
                               ),
                           ],
                           rows: [
-                            for (final r in rows)
+                            for (final r in visibleRows)
                               DataRow(
                                 cells: [
                                   DataCell(
@@ -179,6 +191,24 @@ class RegisterScreen extends ConsumerWidget {
                     );
                   },
                 ),
+              if (rows.length > visibleRows.length) ...[
+                const SizedBox(height: AlstomSpacing.md),
+                Wrap(
+                  spacing: AlstomSpacing.md,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      'Showing ${visibleRows.length} of ${rows.length} · the CSV export has all of them',
+                      style:
+                          tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                    OutlinedButton(
+                      onPressed: () => setState(() => _shown += _pageSize),
+                      child: const Text('Show 50 more'),
+                    ),
+                  ],
+                ),
+              ],
               const SizedBox(height: AlstomSpacing.xxxl),
               Text('Register events', style: tt.headlineSmall),
               const SizedBox(height: AlstomSpacing.md),

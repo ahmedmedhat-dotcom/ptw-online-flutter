@@ -91,3 +91,9 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+
+---
+Note (ALSTOM PTW Online): the bundled NotoSans-*.ttf files are subsets
+(Latin, Greek, Cyrillic, punctuation, arrows, symbols; hinting removed)
+made with fonttools pyftsubset to cut download size on weak site networks.
+Modified versions remain under the SIL Open Font License 1.1.
