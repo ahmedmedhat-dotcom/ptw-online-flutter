@@ -38,11 +38,20 @@ class RemotePermitRepository implements PermitRepository {
     List<Permit> changed, {
     required ProjectCode project,
     required PtwRole role,
+    Map<String, int?>? baseVersions,
   }) async {
     final saved = await backend.commit(
       project: project,
       role: role,
-      items: [for (final p in changed) (p, _versions[p.id])],
+      items: [
+        for (final p in changed)
+          (
+            p,
+            baseVersions != null && baseVersions.containsKey(p.id)
+                ? baseVersions[p.id]
+                : _versions[p.id],
+          ),
+      ],
     );
     for (final r in saved) {
       _versions[r.permit.id] = r.version;

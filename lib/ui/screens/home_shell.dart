@@ -281,6 +281,54 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                     child: Text(state.storageError!),
                   ),
                 ),
+              if (state.pendingSyncCount > 0 || state.refusedSync.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AlstomSpacing.lg,
+                    AlstomSpacing.sm,
+                    AlstomSpacing.lg,
+                    0,
+                  ),
+                  child: AlstomBanner(
+                    tone: state.refusedSync.isNotEmpty
+                        ? AlstomBannerTone.error
+                        : AlstomBannerTone.warning,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (state.pendingSyncCount > 0)
+                          Text(
+                            '${state.pendingSyncCount} book-in/out change(s) saved on this '
+                            'device only, waiting for a connection. Not yet on the server.',
+                          ),
+                        for (final e in state.refusedSync)
+                          Text(
+                            'Refused by the server: ${e.permit.number ?? e.permit.id} — '
+                            '${e.refusal}. Redo it on the current permit.',
+                          ),
+                        Wrap(
+                          spacing: 8,
+                          children: [
+                            if (state.pendingSyncCount > 0)
+                              TextButton(
+                                onPressed: () => _guard(
+                                  context,
+                                  ctrl.syncOutbox,
+                                  'Sync attempted',
+                                ),
+                                child: const Text('Sync now'),
+                              ),
+                            if (state.refusedSync.isNotEmpty)
+                              TextButton(
+                                onPressed: ctrl.dismissRefusedSync,
+                                child: const Text('Dismiss'),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.symmetric(

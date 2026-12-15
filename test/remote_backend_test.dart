@@ -27,6 +27,7 @@ class FakeBackend implements PtwBackend {
   final commits = <List<(Permit, int?)>>[];
   int fetches = 0;
   BackendRejected? nextCommitError;
+  bool offline = false;
 
   @override
   bool get isSignedIn => signedIn;
@@ -64,6 +65,7 @@ class FakeBackend implements PtwBackend {
     required PtwRole role,
     required List<(Permit, int?)> items,
   }) async {
+    if (offline) throw const BackendRejected(0, 'No connection to the PTW server.');
     commits.add(items);
     final err = nextCommitError;
     if (err != null) {
@@ -287,6 +289,75 @@ void main() {
     // Older 6-character device codes are checked locally, not sent.
     await c.verifyCode('#ABC123');
     expect(backend.verified, ['A1B2C3D4', 'FFFFFFFF']);
+  });
+
+  group('offline book-in/out', () {
+    Future<void> bookIn(PtwController c, Permit p, String workers) => c.requestBookIn(
+          permit: c.state.permits.firstWhere((x) => x.id == p.id),
+          blockPost: 'BP1',
+          blockNo: '7',
+          blockStart: '08:00',
+          blockEnd: '12:00',
+          workers: workers,
+        );
+
+    test('book-in is queued offline, shown locally, sent later in one commit', () async {
+      final (c, backend) = await _remote();
+      c.setRole(PtwRole.pic);
+      final open = c.state.permits.firstWhere((p) => p.status == 'open');
+      final before = open.bookins.length;
+      backend.offline = true;
+
+      await bookIn(c, open, '4');
+      await bookIn(c, open, '5');
+      expect(c.state.pendingSyncCount, 1, reason: 'one snapshot per permit');
+      expect(c.state.permits.firstWhere((p) => p.id == open.id).bookins.length, before + 2);
+      expect(backend.commits, isEmpty);
+
+      // Survives an app restart (stored on the device).
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('ptw.outbox'), contains(open.id));
+
+      backend.offline = false;
+      await c.syncOutbox();
+      expect(c.state.pendingSyncCount, 0);
+      expect(backend.commits, hasLength(1));
+      final (sent, version) = backend.commits.single.single;
+      expect(version, 1, reason: 'base version from before going offline');
+      expect(sent.bookins.length, before + 2);
+      expect(prefs.getString('ptw.outbox'), isNull);
+    });
+
+    test('approvals are never queued', () async {
+      final (c, backend) = await _remote();
+      c.setRole(PtwRole.ehs);
+      backend.offline = true;
+      final ehsPermit = c.state.permits.firstWhere((p) => p.status == 'ehs');
+      await expectLater(
+        c.approve(permit: ehsPermit, sign: _sign),
+        throwsA(isA<BackendRejected>().having((e) => e.status, 'status', 0)),
+      );
+      expect(c.state.pendingSyncCount, 0);
+      expect(c.state.permits.firstWhere((p) => p.id == ehsPermit.id).status, 'ehs');
+    });
+
+    test('a queued change refused by the server is kept with the reason', () async {
+      final (c, backend) = await _remote();
+      c.setRole(PtwRole.pic);
+      final open = c.state.permits.firstWhere((p) => p.status == 'open');
+      backend.offline = true;
+      await bookIn(c, open, '3');
+      // Someone else changed the permit meanwhile.
+      backend.server[open.id] = RemotePermit(open, 2);
+      backend.offline = false;
+      await c.syncOutbox();
+      expect(c.state.pendingSyncCount, 0);
+      expect(c.state.refusedSync.single.refusal, 'conflict');
+      expect(c.state.permits.firstWhere((p) => p.id == open.id).bookins.length, open.bookins.length,
+          reason: 'screen shows the server copy again');
+      await c.dismissRefusedSync();
+      expect(c.state.outbox, isEmpty);
+    });
   });
 
   test('user-facing messages for refused actions', () {

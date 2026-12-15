@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/ptw_engine.dart';
@@ -15,6 +17,7 @@ import '../../data/repositories/local_permit_repository.dart';
 import '../../data/repositories/permit_repository.dart';
 import '../../data/repositories/remote_permit_repository.dart';
 import '../core/config/backend_config.dart';
+import '../data/remote/offline_outbox.dart';
 import '../data/remote/ptw_backend.dart';
 import '../data/remote/supabase_ptw_backend.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show Supabase;
@@ -56,6 +59,7 @@ class PtwState {
     this.storageError,
     this.account,
     this.remote = false,
+    this.outbox = const [],
   });
 
   final bool loading;
@@ -83,6 +87,14 @@ class PtwState {
 
   /// True when permits live on the server (see [BackendConfig]).
   final bool remote;
+
+  /// Book-in/out changes saved on this device, waiting for a connection
+  /// (or refused by the server, with the reason).
+  final List<OutboxEntry> outbox;
+
+  int get pendingSyncCount => outbox.where((e) => e.refusal == null).length;
+  List<OutboxEntry> get refusedSync =>
+      outbox.where((e) => e.refusal != null).toList();
 
   /// Remote mode without a usable account: show the sign-in screen.
   bool get needsSignIn => remote && account == null;
@@ -147,6 +159,7 @@ class PtwState {
     BackendAccount? account,
     bool clearAccount = false,
     bool? remote,
+    List<OutboxEntry>? outbox,
   }) {
     return PtwState(
       loading: loading ?? this.loading,
@@ -177,6 +190,7 @@ class PtwState {
           clearStorageError ? null : (storageError ?? this.storageError),
       account: clearAccount ? null : (account ?? this.account),
       remote: remote ?? this.remote,
+      outbox: outbox ?? this.outbox,
     );
   }
 }
@@ -200,6 +214,16 @@ class PtwController extends StateNotifier<PtwState> {
 
   RemotePermitRepository? get _remote =>
       _repo is RemotePermitRepository ? _repo : null;
+
+  final OfflineOutbox _outbox = OfflineOutbox();
+  Timer? _syncTimer;
+  bool _syncing = false;
+
+  @override
+  void dispose() {
+    _syncTimer?.cancel();
+    super.dispose();
+  }
 
   /// Device key for keyed `#CODE`s (see `SigningKeyStore`).
   String _signingKey = '';
@@ -295,6 +319,105 @@ class PtwController extends StateNotifier<PtwState> {
       clearStorageError: error == null,
     );
     _syncErrorActor();
+    if (account != null) {
+      final queued = await _outbox.load();
+      state = state.copyWith(outbox: queued);
+      _overlayQueued();
+      _syncTimer?.cancel();
+      _syncTimer =
+          Timer.periodic(const Duration(seconds: 45), (_) => syncOutbox());
+      unawaited(syncOutbox());
+    }
+  }
+
+  /// Shows queued (not yet sent) book-in/out changes on top of server data.
+  void _overlayQueued() {
+    final uid = state.account?.userId;
+    final mine = [
+      for (final e in state.outbox)
+        if (e.refusal == null && e.userId == uid) e.permit,
+    ];
+    if (mine.isNotEmpty) _mergeLocal(mine);
+  }
+
+  /// Sends queued book-in/out changes. Stops at the first connection failure;
+  /// a change the server refuses is kept with the reason and the permit is
+  /// reloaded, so the screen shows what the server really has.
+  Future<void> syncOutbox() async {
+    final remote = _remote;
+    final uid = state.account?.userId;
+    if (remote == null || uid == null || _syncing) return;
+    if (!state.outbox.any((e) => e.refusal == null && e.userId == uid)) return;
+    _syncing = true;
+    var refusedAny = false;
+    try {
+      final entries = List<OutboxEntry>.from(await _outbox.load());
+      final sent = <OutboxEntry>{};
+      for (var i = 0; i < entries.length; i++) {
+        final e = entries[i];
+        if (e.refusal != null || e.userId != uid) continue;
+        try {
+          final saved = await remote.commit(
+            [e.permit],
+            project: e.permit.project,
+            role: e.role,
+            baseVersions: {e.permit.id: e.baseVersion},
+          );
+          sent.add(e);
+          _mergeLocal(saved);
+        } on BackendRejected catch (err) {
+          if (err.status == 0) break; // still offline
+          ErrorLog.record('outbox.sync', err);
+          entries[i] = e.refused(err.message.isEmpty ? 'refused' : err.message);
+          refusedAny = true;
+        }
+      }
+      entries.removeWhere(sent.contains);
+      await _outbox.save(entries);
+      state = state.copyWith(outbox: entries);
+      if (refusedAny) await refreshFromServer();
+    } finally {
+      _syncing = false;
+    }
+  }
+
+  /// Removes refused offline changes after the user has seen them.
+  Future<void> dismissRefusedSync() async {
+    final keep = state.outbox.where((e) => e.refusal == null).toList();
+    await _outbox.save(keep);
+    state = state.copyWith(outbox: keep);
+  }
+
+  Future<void> _enqueue(Permit permit, BackendRejected cause) async {
+    final uid = state.account?.userId;
+    if (uid == null) throw cause;
+    final entries = List<OutboxEntry>.from(await _outbox.load());
+    final idx = entries.indexWhere((e) =>
+        e.permit.id == permit.id && e.refusal == null && e.userId == uid);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (idx >= 0) {
+      // One snapshot per permit, all by the same role (the server checks every
+      // new signature against the sender).
+      if (entries[idx].role != state.role) throw cause;
+      entries[idx] = OutboxEntry(
+        permit: permit,
+        baseVersion: entries[idx].baseVersion,
+        role: state.role,
+        userId: uid,
+        savedAt: now,
+      );
+    } else {
+      entries.add(OutboxEntry(
+        permit: permit,
+        baseVersion: _remote!.versionOf(permit.id),
+        role: state.role,
+        userId: uid,
+        savedAt: now,
+      ));
+    }
+    await _outbox.save(entries);
+    state = state.copyWith(outbox: entries);
+    _mergeLocal([permit]);
   }
 
   /// Remote mode: email + password sign-in, then load account and permits.
@@ -310,6 +433,7 @@ class PtwController extends StateNotifier<PtwState> {
     final remote = _remote;
     if (remote == null) return;
     await remote.backend.signOut();
+    _syncTimer?.cancel();
     state = state.copyWith(
       clearAccount: true,
       permits: const [],
@@ -353,6 +477,7 @@ class PtwController extends StateNotifier<PtwState> {
     if (remote == null || state.account == null) return;
     final permits = await remote.loadPermits();
     state = state.copyWith(permits: permits);
+    _overlayQueued();
   }
 
   void _syncErrorActor() {
@@ -587,9 +712,25 @@ class PtwController extends StateNotifier<PtwState> {
         what: what,
       );
 
-  Future<void> _upsertPermits(List<Permit> changed) async {
+  Future<void> _upsertPermits(
+    List<Permit> changed, {
+    bool queueWhenOffline = false,
+  }) async {
     final remote = _remote;
     if (remote != null) {
+      // Queued changes go first, so later changes build on what the server has.
+      if (state.pendingSyncCount > 0) await syncOutbox();
+      final queuedHere = changed.length == 1 &&
+          state.outbox.any(
+              (e) => e.refusal == null && e.permit.id == changed.single.id);
+      if (queuedHere) {
+        // Still offline for this permit: only book-in/out may join the queue.
+        if (!queueWhenOffline) {
+          throw const BackendRejected(0, 'No connection to the PTW server.');
+        }
+        await _enqueue(changed.single, const BackendRejected(0, 'offline'));
+        return;
+      }
       try {
         final saved = await remote.commit(
           changed,
@@ -598,6 +739,10 @@ class PtwController extends StateNotifier<PtwState> {
         );
         _mergeLocal(saved);
       } on BackendRejected catch (e) {
+        if (e.status == 0 && queueWhenOffline && changed.length == 1) {
+          await _enqueue(changed.single, e);
+          return;
+        }
         ErrorLog.record('remote.commit', e);
         if (e.isConflict) await refreshFromServer();
         rethrow;
@@ -1325,7 +1470,7 @@ class PtwController extends StateNotifier<PtwState> {
       bookins: [...permit.bookins, rec],
       log: [...permit.log, _logEntry(now, 'Book-in requested')],
     );
-    await _upsertPermits([updated]);
+    await _upsertPermits([updated], queueWhenOffline: true);
   }
 
   Future<void> giveGoAhead({
@@ -1363,7 +1508,7 @@ class PtwController extends StateNotifier<PtwState> {
       dailyWindows: updatedWindows,
       log: [...permit.log, _logEntry(now, 'Go-ahead given')],
     );
-    await _upsertPermits([updated]);
+    await _upsertPermits([updated], queueWhenOffline: true);
   }
 
   Future<void> bookOut({
@@ -1428,7 +1573,7 @@ class PtwController extends StateNotifier<PtwState> {
         ),
       ],
     );
-    await _upsertPermits([updated]);
+    await _upsertPermits([updated], queueWhenOffline: true);
   }
 
   Future<void> recordPmBookOut({
@@ -1470,7 +1615,7 @@ class PtwController extends StateNotifier<PtwState> {
       dailyWindows: updatedWindows,
       log: [...permit.log, _logEntry(now, 'Book-out & line handback recorded')],
     );
-    await _upsertPermits([updated]);
+    await _upsertPermits([updated], queueWhenOffline: true);
   }
 
   Future<void> signWeeklyRenewal({
