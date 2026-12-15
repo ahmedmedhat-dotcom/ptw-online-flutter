@@ -5,6 +5,7 @@ import '../core/config/ptw_config.dart';
 import '../core/utils/kp_parser.dart';
 import '../data/models/permit_models.dart';
 import '../domain/ptw_engine.dart';
+import 'enr_pdf_builder.dart';
 import 'form_shared.dart';
 import 'official_form_styles.dart';
 
@@ -20,7 +21,9 @@ abstract final class TapPdfBuilder {
     final enr = PtwEngine.enrOf(permit, allPermits);
     final bi = permit.bookins;
     final hasExtraLogPage = bi.length > 4;
-    final totalPages = hasExtraLogPage ? 3 : 2;
+    final tapPages = hasExtraLogPage ? 3 : 2;
+    // The ENR Notice is part of the TAP: it is printed as its last page.
+    final totalPages = tapPages + (enr != null ? 1 : 0);
 
     final kpA = PtwFormatters.parseKpMetersOrNull(f['kpFrom']?.toString());
     final kpB = PtwFormatters.parseKpMetersOrNull(f['kpTo']?.toString());
@@ -463,6 +466,18 @@ abstract final class TapPdfBuilder {
             ],
           ),
         ),
+      );
+    }
+
+    // LAST PAGE: the ENR Notice (Ifada) that belongs to this TAP.
+    if (enr != null) {
+      EnrPdfBuilder.build(
+        doc,
+        permit: enr,
+        allPermits: allPermits,
+        logos: logos,
+        pageNumber: totalPages,
+        totalPages: totalPages,
       );
     }
   }

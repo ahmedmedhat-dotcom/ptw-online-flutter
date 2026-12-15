@@ -275,6 +275,12 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
     final todo = PtwEngine.todoForRole(p, state.role, all, now);
     final pmRole = PtwEngine.pmOf(p);
     final tt = Theme.of(context).textTheme;
+    // The ENR Notice (Ifada) is part of its TAP: shown and handled here.
+    final linkedEnr =
+        p.type == PermitType.tap ? PtwEngine.enrOf(p, all) : null;
+    final enrTodo = linkedEnr == null
+        ? null
+        : PtwEngine.todoForRole(linkedEnr, state.role, all, now);
 
     final companyStr = PtwEngine.companyName(p.fields);
     final workForStr = p.strField('company') == 'Subcontractor' &&
@@ -367,6 +373,16 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
           if (p.type == PermitType.tap && p.openedAt != null)
             LiveBlockCountdownBanner(permit: p),
           ..._buildActionPanels(context, p, state, ctrl, eff, todo, now),
+          if (linkedEnr != null && enrTodo != null)
+            ..._buildActionPanels(
+              context,
+              linkedEnr,
+              state,
+              ctrl,
+              PtwEngine.effectiveStatus(linkedEnr, now),
+              enrTodo,
+              now,
+            ),
           if (p.rejection != null && eff == 'rejected') ...[
             AlstomBanner(
               tone: AlstomBannerTone.error,
@@ -423,6 +439,36 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
               child: _buildDetailsContent(context, p, all),
             ),
           ),
+          if (linkedEnr != null) ...[
+            const SizedBox(height: AlstomSpacing.xl),
+            Wrap(
+              spacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text('ENR Notice (Ifada)', style: tt.headlineSmall),
+                AlstomStatusPill(
+                  label: statusMeta(linkedEnr.status).label,
+                  kind: statusMeta(linkedEnr.status).kind,
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '${linkedEnr.number ?? linkedEnr.displayLabel} · part of this TAP · printed as the last page of the TAP form',
+              style: tt.bodySmall,
+            ),
+            const SizedBox(height: AlstomSpacing.sm),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(AlstomSpacing.lg),
+                child: _buildDetailsContent(context, linkedEnr, all),
+              ),
+            ),
+            if (linkedEnr.endorse != null || linkedEnr.approval != null) ...[
+              const SizedBox(height: AlstomSpacing.sm),
+              _buildEnrResponseCard(linkedEnr),
+            ],
+          ],
           if (p.type == PermitType.enr &&
               (p.endorse != null || p.approval != null)) ...[
             const SizedBox(height: AlstomSpacing.xl),
@@ -2276,17 +2322,9 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
         children: [
           Text('$req · ENR Notice '),
           if (e != null) ...[
-            InkWell(
-              onTap: () =>
-                  ctrl.selectPermit(e.id, switchToPermitsIfNeeded: true),
-              child: Text(
-                e.number ?? e.displayLabel,
-                style: const TextStyle(
-                  color: AlstomColors.electricBlue,
-                  fontWeight: FontWeight.w700,
-                  decoration: TextDecoration.underline,
-                ),
-              ),
+            Text(
+              e.number ?? e.displayLabel,
+              style: const TextStyle(fontWeight: FontWeight.w700),
             ),
             Text(
               ' – ${statusMeta(e.status).label}'

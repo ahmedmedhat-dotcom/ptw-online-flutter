@@ -43,6 +43,30 @@ void main() {
     expect(find.text('Copy register as CSV'), findsOneWidget);
   });
 
+  testWidgets('ENR Notice is part of its TAP, not a separate list entry', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    await tester.pumpWidget(const ProviderScope(child: AlstomPtwOnlineApp()));
+    await tester.runAsync(() => GoogleFonts.pendingFonts());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('All permits'));
+    await tester.pumpAndSettle();
+    expect(find.text('CL1-TAP-0001'), findsOneWidget);
+    expect(find.text('CL1-ENR-0001'), findsNothing);
+
+    await tester.tap(find.text('CL1-TAP-0001'));
+    await tester.pumpAndSettle();
+    expect(find.text('ENR Notice (Ifada)'), findsOneWidget);
+  });
+
   testWidgets('App renders cleanly on mobile (390x844)', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;

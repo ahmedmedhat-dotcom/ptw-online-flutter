@@ -16,6 +16,10 @@ abstract final class EnrPdfBuilder {
     required Permit permit,
     required List<Permit> allPermits,
     required PdfLogoBundle logos,
+    // When the notice is printed as the last page of its TAP, the header
+    // carries the TAP's page count.
+    int pageNumber = 1,
+    int totalPages = 1,
   }) {
     final proj = kProjects[permit.project]!;
     final f = permit.fields;
@@ -80,8 +84,8 @@ abstract final class EnrPdfBuilder {
             ...PdfFormShared.sheetHeader(
               permit: permit,
               logos: logos,
-              pageNumber: 1,
-              totalPages: 1,
+              pageNumber: pageNumber,
+              totalPages: totalPages,
             ),
             PdfFormShared.gridRow([
               (

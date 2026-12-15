@@ -57,15 +57,27 @@ class _PermitsListDetailViewState extends ConsumerState<PermitsListDetailView> {
 
     final todos =
         PtwEngine.todosForRole(projectPermits, state.role, state.permits, now);
+    // The ENR Notice is part of its TAP: it is not listed on its own, and a
+    // task on it shows on the TAP.
+    for (final e in projectPermits) {
+      final t = todos[e.id];
+      if (e.type == PermitType.enr && t != null && e.tapId != null) {
+        todos.putIfAbsent(e.tapId!, () => 'ENR: $t');
+      }
+    }
     final numberById = {for (final x in state.permits) x.id: x.number};
 
     List<Permit> filtered;
     if (widget.tasksOnly) {
-      filtered =
-          projectPermits.where((p) => todos.containsKey(p.id)).toList();
+      filtered = projectPermits
+          .where((p) => p.type != PermitType.enr && todos.containsKey(p.id))
+          .toList();
     } else {
       final q = state.searchQuery.trim().toLowerCase();
       filtered = projectPermits.where((p) {
+        if (p.type == PermitType.enr) {
+          return false;
+        }
         if (state.typeFilter != null && p.type != state.typeFilter) return false;
         if (q.isEmpty) return true;
         final haystack = jsonEncode([p.number, p.ref, p.fields]).toLowerCase();
@@ -73,7 +85,14 @@ class _PermitsListDetailViewState extends ConsumerState<PermitsListDetailView> {
       }).toList();
     }
 
-    final selected = state.selectedPermit;
+    final picked = state.selectedPermit;
+    // Opening an ENR Notice opens the TAP it belongs to.
+    final selected = picked != null &&
+            picked.type == PermitType.enr &&
+            picked.tapId != null
+        ? state.permits.where((x) => x.id == picked.tapId).firstOrNull ??
+            picked
+        : picked;
     final openCount = projectPermits
         .where((p) =>
             p.type != PermitType.enr &&
@@ -360,10 +379,11 @@ class _PermitsListDetailViewState extends ConsumerState<PermitsListDetailView> {
                 child: Text('All types', overflow: TextOverflow.ellipsis),
               ),
               for (final t in PermitType.values)
-                DropdownMenuItem<PermitType?>(
-                  value: t,
-                  child: Text(t.code, overflow: TextOverflow.ellipsis),
-                ),
+                if (t != PermitType.enr)
+                  DropdownMenuItem<PermitType?>(
+                    value: t,
+                    child: Text(t.code, overflow: TextOverflow.ellipsis),
+                  ),
             ],
             onChanged: ctrl.setTypeFilter,
           ),

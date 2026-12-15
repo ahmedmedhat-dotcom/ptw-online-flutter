@@ -56,6 +56,7 @@ flutter build apk --release
   - [lib/ui/screens/enr_external_portal_screen.dart](lib/ui/screens/enr_external_portal_screen.dart) — Zero-PIN two-stage external ENR approval (`Link #1` Resident Eng. -> auto-generated `Link #2` Track Eng.); every view/action is checked by `EnrLinkPolicy`
   - [lib/ui/widgets/live_block_countdown_banner.dart](lib/ui/widgets/live_block_countdown_banner.dart) — Live daily block countdown banner
   - [lib/ui/widgets/signature_dialog.dart](lib/ui/widgets/signature_dialog.dart) — Draw once + 4-digit PIN (PBKDF2 + lockout); fresh drawing required for `issue`, `close`, `cancel-open`
+- **ENR Notice (Ifada) is part of its TAP:** it keeps its own record, number and two-link approval underneath, but the app never lists it on its own; it is shown and handled inside the TAP detail screen (a task on it shows on the TAP), and it is printed as the last page of the TAP PDF (`Page N of N`).
 - **Official A4 PDF Builders (keep official paper-form layout, NOT app theme):**
   - [lib/pdf/ptw_pdf_service.dart](lib/pdf/ptw_pdf_service.dart), [lib/pdf/tap_pdf_builder.dart](lib/pdf/tap_pdf_builder.dart), [lib/pdf/gwp_pdf_builder.dart](lib/pdf/gwp_pdf_builder.dart), [lib/pdf/swap_pdf_builder.dart](lib/pdf/swap_pdf_builder.dart), [lib/pdf/enr_pdf_builder.dart](lib/pdf/enr_pdf_builder.dart), [lib/pdf/official_form_styles.dart](lib/pdf/official_form_styles.dart)
 - **Security & Reliability:**

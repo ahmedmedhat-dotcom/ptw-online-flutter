@@ -183,4 +183,28 @@ void main() {
     );
     expect(String.fromCharCodes(enrBytes.take(4)), '%PDF');
   });
+
+  test('TAP PDF carries its ENR Notice as the last page', () async {
+    final permits = buildSamplePermits();
+    final tap = permits.firstWhere((p) => p.id == 's1');
+    final enr = permits.firstWhere((p) => p.id == 's2');
+    expect(enr.tapId, tap.id);
+
+    int pageCount(Uint8List bytes) => RegExp(r'/Type\s*/Page(?![a-zA-Z])')
+        .allMatches(latin1.decode(bytes))
+        .length;
+
+    final withEnr = await PtwPdfService.buildPermitPdfBytes(
+      permit: tap,
+      allPermits: permits,
+      logosOverride: testLogos,
+    );
+    final withoutEnr = await PtwPdfService.buildPermitPdfBytes(
+      permit: tap,
+      allPermits: permits.where((p) => p.id != enr.id).toList(),
+      logosOverride: testLogos,
+    );
+    expect(pageCount(withoutEnr), 2);
+    expect(pageCount(withEnr), 3);
+  });
 }
