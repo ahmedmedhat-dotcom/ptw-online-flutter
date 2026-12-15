@@ -60,6 +60,7 @@ class PtwState {
     this.account,
     this.remote = false,
     this.outbox = const [],
+    this.storageNearlyFull = false,
   });
 
   final bool loading;
@@ -91,6 +92,9 @@ class PtwState {
   /// Book-in/out changes saved on this device, waiting for a connection
   /// (or refused by the server, with the reason).
   final List<OutboxEntry> outbox;
+
+  /// Local mode: device storage is close to the browser limit.
+  final bool storageNearlyFull;
 
   int get pendingSyncCount => outbox.where((e) => e.refusal == null).length;
   List<OutboxEntry> get refusedSync =>
@@ -160,6 +164,7 @@ class PtwState {
     bool clearAccount = false,
     bool? remote,
     List<OutboxEntry>? outbox,
+    bool? storageNearlyFull,
   }) {
     return PtwState(
       loading: loading ?? this.loading,
@@ -191,6 +196,7 @@ class PtwState {
       account: clearAccount ? null : (account ?? this.account),
       remote: remote ?? this.remote,
       outbox: outbox ?? this.outbox,
+      storageNearlyFull: storageNearlyFull ?? this.storageNearlyFull,
     );
   }
 }
@@ -274,6 +280,7 @@ class PtwController extends StateNotifier<PtwState> {
       roleNames: names,
       signatures: signs,
       storageError: storageError,
+      storageNearlyFull: _localStorageNearlyFull(),
     );
     _syncErrorActor();
   }
@@ -758,8 +765,22 @@ class PtwController extends StateNotifier<PtwState> {
         list[idx] = p;
       }
     }
+    final before = state.permits;
     state = state.copyWith(permits: list);
-    await _repo.savePermits(list);
+    try {
+      await _repo.savePermits(list);
+    } catch (_) {
+      // Never show a change that is not stored: it would vanish on reload.
+      state = state.copyWith(permits: before);
+      rethrow;
+    }
+    state = state.copyWith(storageNearlyFull: _localStorageNearlyFull());
+  }
+
+  bool _localStorageNearlyFull() {
+    final repo = _repo;
+    return repo is LocalPermitRepository &&
+        repo.storedChars >= LocalPermitRepository.warnChars;
   }
 
   /// Replaces/adds permits in memory only (server copies, injected tokens).

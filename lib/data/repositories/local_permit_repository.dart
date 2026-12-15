@@ -26,6 +26,13 @@ class LocalPermitRepository implements PermitRepository {
 
   Future<SharedPreferences> get _prefs => SharedPreferences.getInstance();
 
+  /// Browsers keep about 5 million characters per site in localStorage.
+  /// Past this size the app warns, well before saves start to fail.
+  static const int warnChars = 3500000;
+
+  /// Size of the stored permits after the last load or save, in characters.
+  int storedChars = 0;
+
   @override
   Future<List<Permit>> loadPermits() async {
     final prefs = await _prefs;
@@ -36,6 +43,7 @@ class LocalPermitRepository implements PermitRepository {
       await savePermits(seed);
       return seed;
     }
+    storedChars = raw.length;
     try {
       return _decodePermits(jsonDecode(raw));
     } catch (e, st) {
@@ -81,7 +89,17 @@ class LocalPermitRepository implements PermitRepository {
   @override
   Future<void> savePermits(List<Permit> permits) async {
     final prefs = await _prefs;
-    await prefs.setString(keyPermits, _encodePermits(permits));
+    final encoded = _encodePermits(permits);
+    final bool ok;
+    try {
+      ok = await prefs.setString(keyPermits, encoded);
+    } catch (e, st) {
+      // Web: QuotaExceededError when localStorage is full.
+      ErrorLog.record('storage.savePermits', e, st);
+      throw PermitStoreFull(encoded.length, e);
+    }
+    if (!ok) throw PermitStoreFull(encoded.length, null);
+    storedChars = encoded.length;
   }
 
   @override

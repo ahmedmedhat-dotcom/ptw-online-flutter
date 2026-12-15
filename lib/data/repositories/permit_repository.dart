@@ -36,6 +36,19 @@ class PermitStoreCorrupt implements Exception {
   String toString() => 'PermitStoreCorrupt(backup: $backupKey, cause: $cause)';
 }
 
+/// The device refused to store the permits (browser storage full). Nothing
+/// new was written; the previous saved copy is still intact.
+class PermitStoreFull implements Exception {
+  const PermitStoreFull(this.chars, this.cause);
+
+  /// Size of the data that did not fit, in characters.
+  final int chars;
+  final Object? cause;
+
+  @override
+  String toString() => 'PermitStoreFull($chars chars, cause: $cause)';
+}
+
 /// Auth abstraction so the demo role-switcher can later be replaced by
 /// Microsoft Entra ID (MSAL) login and project-scoped RBAC.
 abstract interface class AuthService {

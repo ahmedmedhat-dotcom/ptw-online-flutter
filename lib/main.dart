@@ -8,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'core/config/backend_config.dart';
 import 'core/logging/error_log.dart';
 import 'data/remote/ptw_backend.dart';
+import 'data/repositories/permit_repository.dart';
 import 'domain/access_policy.dart';
 import 'domain/enr_link_policy.dart';
 import 'state/ptw_controller.dart';
@@ -49,6 +50,9 @@ String? userFacingMessage(Object error) => switch (error) {
       BackendRejected(status: 0) =>
         'Not saved: no connection to the PTW server. Try again when online.',
       BackendRejected e => 'Not saved: ${e.message}',
+      PermitStoreFull() =>
+        'Not saved: this device\'s storage is full (mostly photos). Export a '
+            'JSON backup from the menu now. Your earlier data is safe.',
       PtwAccessDenied e => 'Not allowed: ${e.role.label} cannot ${e.action}.',
       _ => null,
     };

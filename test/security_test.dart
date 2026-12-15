@@ -13,6 +13,7 @@ import 'package:alstom_ptw_online/data/seed/sample_permits.dart';
 import 'package:alstom_ptw_online/domain/access_policy.dart';
 import 'package:alstom_ptw_online/domain/enr_link_policy.dart';
 import 'package:alstom_ptw_online/domain/signature_registry.dart';
+import 'package:alstom_ptw_online/main.dart' show userFacingMessage;
 import 'package:alstom_ptw_online/state/ptw_controller.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -26,6 +27,19 @@ Future<PtwController> _controller([Map<String, Object> prefs = const {}]) async 
   final c = PtwController(LocalPermitRepository());
   await c.init();
   return c;
+}
+
+/// Simulates a browser whose localStorage is full (or nearly full).
+class _LimitedRepo extends LocalPermitRepository {
+  bool full = false;
+  int? reportChars;
+
+  @override
+  Future<void> savePermits(List<Permit> permits) async {
+    if (full) throw const PermitStoreFull(6000000, 'QuotaExceededError');
+    await super.savePermits(permits);
+    if (reportChars != null) storedChars = reportChars!;
+  }
 }
 
 void main() {
@@ -390,6 +404,47 @@ void main() {
       expect(hits.single.name, 'EHS Sample');
       expect(SignatureRegistry.findByCode(c.state.permits, '#ZZZZZZ'), isEmpty);
       expect(SignatureRegistry.findByCode(c.state.permits, 'AB'), isEmpty);
+    });
+  });
+
+  group('Device storage limit', () {
+    test('a save that does not fit is undone on screen and reported', () async {
+      SharedPreferences.setMockInitialValues(const {});
+      final repo = _LimitedRepo();
+      final c = PtwController(repo);
+      await c.init();
+      final ehsPermit = c.state.permits.firstWhere((p) => p.status == 'ehs');
+      c.setRole(PtwRole.ehs);
+      repo.full = true;
+
+      Object? error;
+      try {
+        await c.approve(permit: ehsPermit, sign: _sign);
+      } catch (e) {
+        error = e;
+      }
+      expect(error, isA<PermitStoreFull>());
+      expect(c.state.permits.firstWhere((p) => p.id == ehsPermit.id).status, 'ehs',
+          reason: 'the screen must not show a change that is not stored');
+      expect(userFacingMessage(error!), startsWith('Not saved: this device'));
+
+      // The stored copy is unchanged too.
+      final reloaded = PtwController(LocalPermitRepository());
+      await reloaded.init();
+      expect(reloaded.state.permits.firstWhere((p) => p.id == ehsPermit.id).status, 'ehs');
+    });
+
+    test('warns before the storage is full', () async {
+      SharedPreferences.setMockInitialValues(const {});
+      final repo = _LimitedRepo();
+      final c = PtwController(repo);
+      await c.init();
+      expect(c.state.storageNearlyFull, isFalse);
+      repo.reportChars = LocalPermitRepository.warnChars;
+      c.setRole(PtwRole.ehs);
+      await c.approve(
+          permit: c.state.permits.firstWhere((p) => p.status == 'ehs'), sign: _sign);
+      expect(c.state.storageNearlyFull, isTrue);
     });
   });
 }

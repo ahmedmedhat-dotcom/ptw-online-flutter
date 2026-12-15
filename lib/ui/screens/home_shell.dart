@@ -281,6 +281,23 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                     child: Text(state.storageError!),
                   ),
                 ),
+              if (state.storageNearlyFull)
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    AlstomSpacing.lg,
+                    AlstomSpacing.sm,
+                    AlstomSpacing.lg,
+                    0,
+                  ),
+                  child: AlstomBanner(
+                    tone: AlstomBannerTone.warning,
+                    child: Text(
+                      'This device\'s storage is almost full (photos take most of it). '
+                      'Export a JSON backup from the menu now. Soon new changes '
+                      'cannot be saved here.',
+                    ),
+                  ),
+                ),
               if (state.pendingSyncCount > 0 || state.refusedSync.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(
