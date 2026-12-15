@@ -1,0 +1,96 @@
+# الـ Backend على Supabase: إيه اللي اتبنى، وإزاي تشغّله
+
+**القرار (15/12/2026):** التطبيق هيشتغل عند ALSTOM وعند البارتنر، والمسؤولية مشتركة. عشان كده اخترنا backend مستقل على Supabase بدل Azure tenant بتاع ALSTOM. خطة Azure القديمة في [backend-plan-azure.md](backend-plan-azure.md)، ودي اتلغت.
+
+## الـ Backend بيحل إيه
+
+| المشكلة (من المراجعتين) | الحل |
+|---|---|
+| مفيش تسجيل دخول، والـ role بيتختار من الجهاز | Supabase Auth بالإيميل والباسورد. الأدمن بيعمل الحسابات، والتسجيل العام مقفول. الـ roles بتيجي من جدول `memberships` |
+| الصلاحيات في التطبيق بس | كل تعديل بيعدّي على `ptw-commit`. السيرفر بيتأكد من الـ transition والـ role، وإن كل توقيع جديد بتاع الشخص اللي عامل sign-in، وإن مفيش توقيع قديم اتمسح أو اتعدّل |
+| الترقيم ممكن يتكرر | `next_permit_number` في Postgres بيطلع رقم مايتكررش لكل project/type، حتى لو اتنين عملوا تصريح في نفس اللحظة |
+| تعديلين في نفس الوقت يمسحوا بعض | `version` لكل تصريح. التعديل اللي مبني على نسخة قديمة بيترفض (409)، والتطبيق بيحمّل آخر نسخة |
+| روابط ENR بتشتغل على نفس الجهاز بس | الـ tokens محفوظة على السيرفر في schema اسمه `private`، ومتخزنة كـ sha256 hash. كل لينك بيتستخدم مرة واحدة، وبيقعد 7 أيام، ولو اتعمله re-issue القديم بيقف. والمهندس من برة بيفتحه من أي جهاز من غير حساب |
+| `#CODE` ممكن يتزوّر | السيرفر بيعمل HMAC-SHA256 بسر عمره ما بيخرج من الداتابيز (8 خانات)، ومتسجل في `signature_codes`. ودالة `verify-code` بتتحقق منه |
+| مفيش سجل مين عمل إيه | `audit_log`: كل تعديل متسجل فيه مين، وإمتى، والـ status قبل وبعد |
+| البيانات بين الشركات | RLS: كل مستخدم بيشوف تصاريح المشاريع اللي هو عضو فيها بس. ومحدش يقدر يكتب في الجداول مباشرة |
+| تخمين اللينكات | Rate limit على كل IP للدوال العامة |
+
+## الملفات
+
+```
+supabase/
+  migrations/20261215000000_ptw_core.sql         الجداول، RLS، الترقيم، الـ audit، الـ private schema
+  migrations/20261215000100_ptw_service_rpc.sql  دوال للسيرفر بس (transaction واحدة لكل حفظ)
+  functions/_shared/policy.ts                    قواعد الـ workflow (نفس قواعد التطبيق)
+  functions/_shared/handlers.ts                  منطق الدوال التلاتة (بيتجرّب بالـ tests)
+  functions/ptw-commit | enr-link | verify-code   نقط الدخول على Supabase
+  tests/                                         33 test: SQL حقيقي في PGlite + القواعد + الدوال end-to-end
+lib/data/remote/                                  PtwBackend + SupabasePtwBackend
+lib/data/repositories/remote_permit_repository.dart
+lib/ui/screens/sign_in_screen.dart
+```
+
+**وضعين للتشغيل:**
+- **من غير `SUPABASE_URL`:** التطبيق بيفضل demo محلي زي دلوقتي بالظبط، والموقع اللايف الحالي مايتأثرش.
+- **بـ `SUPABASE_URL` و`SUPABASE_PUBLISHABLE_KEY`:** شاشة sign-in، والـ roles من السيرفر، وكل حفظ بيروح السيرفر.
+
+## تشغيل الـ tests محلياً (من غير Docker)
+
+```bash
+cd supabase && npm install && npm test && npm run typecheck
+```
+
+## الخطوات اللي محتاجاك (مرة واحدة)
+
+### 1. اعمل المشروع
+1. ادخل supabase.com واعمل Project جديد. اختار Region **Frankfurt (eu-central-1)**، وباسورد قوي للداتابيز تحتفظ بيه في password manager.
+2. من **Project Settings → API** خد الـ Project URL والـ Publishable key. الاتنين public وينفع يتحطوا في التطبيق.
+   **الـ secret / service_role key ماتحطهوش في التطبيق، وماتبعتهوش في الشات.**
+
+### 2. ارفع الـ schema والدوال (من غير Docker)
+```bash
+cd supabase
+npx supabase login
+npx supabase link --project-ref <project-ref>
+npx supabase db push
+npx supabase functions deploy ptw-commit enr-link verify-code --use-api
+npx supabase secrets set ALLOWED_ORIGINS=https://ahmedmedhat-dotcom.github.io
+```
+
+### 3. إعدادات Auth من الـ Dashboard
+- **Authentication → Sign In / Providers:** اقفل "Allow new users to sign up".
+- **Authentication → Policies (Password):** خلي أقل طول 12 حرف.
+
+### 4. اعمل المستخدمين وصلاحياتهم
+- من **Authentication → Users → Add user** اعمل المستخدم بالإيميل وباسورد مؤقت، وعلّم على Auto-confirm.
+- بعدين من **SQL Editor** شغّل الكود ده. الأسماء دي مثال، وحط بدلها البيانات الحقيقية:
+
+```sql
+insert into public.profiles (user_id, full_name, company_code, is_admin)
+select id, 'Sample Name', 'ALSTOM', false from auth.users where email = 'user@example.com';
+
+insert into public.memberships (user_id, project, role)
+select id, 'CL1', 'PIC' from auth.users where email = 'user@example.com';
+-- company_code: ALSTOM | RME | CP     project: CL1 | CL2 | CL3 | B10
+-- role: REQ | PIC | EHS | HOST | PMA | PMP
+```
+
+مهم: الـ `full_name` هو الاسم اللي بيظهر على التوقيعات، والسيرفر بيقارن بيه. وكل مستخدم يغيّر الباسورد المؤقت من القايمة ← **Change password**.
+
+### 5. شغّل الموقع على السيرفر
+- من GitHub ← **Settings → Secrets and variables → Actions → Variables** ضيف `SUPABASE_URL` و`SUPABASE_PUBLISHABLE_KEY`.
+- أول push بعدها هيطلّع الموقع في وضع السيرفر. ولو شلت المتغيرين، الموقع يرجع demo.
+
+### 6. Backups والتكلفة
+- **الـ Free plan مافيهوش backups تقدر ترجع منها**، فماينفعش لبيانات حقيقية. للتشغيل الفعلي: **Pro ($25 في الشهر)** فيه daily backups، وفيه Spend cap مفعّل من الأول.
+- وكمان اعمل نسخة احتياطية كل أسبوع: `npx supabase db dump --data-only -f backup.sql`، واحفظها في مكان آمن ومشفّر.
+
+## Docker
+Docker **مش مطلوب** في أي خطوة من دول. الـ tests شغالة على PGlite، والرفع بيستخدم `--use-api`. Docker بيفيد بس لو عايز نسخة Supabase كاملة على جهازك (`supabase start`). ولو عايزه:
+نزّل Docker Desktop (Apple Silicon) من docker.com، أو OrbStack. التسطيب محتاج باسورد الماك والموافقة على شروط الترخيص، فلازم تعمله بنفسك.
+
+## اللي لسه
+- **شغل الموقع من غير نت:** في وضع السيرفر، الحفظ محتاج نت. ولو مفيش نت، التطبيق بيقول بوضوح إن "Not saved" ومابيضيّعش حاجة في السكوت. أما queue للحفظ أوفلاين فدي مرحلة لوحدها.
+- **Domain خاص** بدل github.io (اختياري): بعدها حدّث `ALLOWED_ORIGINS` و`site_url`.
+- **Verify #CODE:** اتربط بالسيرفر (الكود اللي 8 خانات بيتحقق منه السيرفر، والكود القديم اللي 6 خانات بيتحقق منه الجهاز).

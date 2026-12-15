@@ -1,0 +1,24 @@
+# Supabase CLI config for PTW Online. Only the settings this app relies on.
+project_id = "ptw-online"
+
+[auth]
+# Accounts are created by an admin (invite), never by public sign-up.
+enable_signup = false
+site_url = "https://ahmedmedhat-dotcom.github.io/ptw-online-flutter/"
+additional_redirect_urls = ["http://localhost:8080"]
+jwt_expiry = 3600
+
+[auth.email]
+enable_signup = false
+enable_confirmations = true
+
+[functions.ptw-commit]
+verify_jwt = true
+
+# Public endpoints: external engineers and paper-form verification have no
+# account. They check link tokens / rate limits themselves.
+[functions.enr-link]
+verify_jwt = false
+
+[functions.verify-code]
+verify_jwt = false

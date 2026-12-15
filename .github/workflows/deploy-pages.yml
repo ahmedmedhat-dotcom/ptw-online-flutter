@@ -33,8 +33,28 @@ jobs:
       - name: Run tests
         run: flutter test
 
+      - name: Setup Node (backend tests)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: supabase/package-lock.json
+
+      - name: Backend tests (migrations in PGlite, policy, Edge Function handlers)
+        working-directory: supabase
+        run: |
+          npm ci
+          npm test
+          npm run typecheck
+
+      # Server mode turns on only when both repository variables are set
+      # (Settings > Secrets and variables > Actions > Variables). Both values
+      # are public by design; never add the service role key here.
       - name: Build Flutter Web
-        run: flutter build web --release --base-href "/ptw-online-flutter/"
+        run: >
+          flutter build web --release --base-href "/ptw-online-flutter/"
+          --dart-define=SUPABASE_URL=${{ vars.SUPABASE_URL }}
+          --dart-define=SUPABASE_PUBLISHABLE_KEY=${{ vars.SUPABASE_PUBLISHABLE_KEY }}
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3

@@ -145,10 +145,13 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
     _restartApproved = false;
     _swapHandbackChecked = false;
 
-    _enrReqChoice = p.strField('enrReq').isNotEmpty ? p.strField('enrReq') : 'Cut line';
+    _enrReqChoice =
+        p.strField('enrReq').isNotEmpty ? p.strField('enrReq') : 'Cut line';
     _enrReqOtherCtrl.clear();
-    _enrDateFromCtrl.text = p.strField('dateFrom').isNotEmpty ? p.strField('dateFrom') : today;
-    _enrDateToCtrl.text = p.strField('dateTo').isNotEmpty ? p.strField('dateTo') : today;
+    _enrDateFromCtrl.text =
+        p.strField('dateFrom').isNotEmpty ? p.strField('dateFrom') : today;
+    _enrDateToCtrl.text =
+        p.strField('dateTo').isNotEmpty ? p.strField('dateTo') : today;
     _enrTimeFromCtrl.text = p.strField('timeFrom');
     _enrTimeToCtrl.text = p.strField('timeTo');
     _enrAnnounce = 'No';
@@ -166,7 +169,8 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
     _enrAppCondCtrl.clear();
     _enrAppPhoto = null;
 
-    final confirmedToday = PtwEngine.currentConfirmedDailyWindow(p, DateTime.now());
+    final confirmedToday =
+        PtwEngine.currentConfirmedDailyWindow(p, DateTime.now());
     _bPostCtrl.text = confirmedToday?.blockPost ?? '';
     _bNoCtrl.text = confirmedToday?.blockNo ?? '';
     _bStartCtrl.text = confirmedToday?.effectiveStart ?? '';
@@ -561,9 +565,8 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
     if (p.type == PermitType.enr) {
       if (todo != null) {
         final stage = p.status == 'enr-endorsed' ? 2 : 1;
-        final portalUrl = stage == 2
-            ? buildEnrStage2Url(p)
-            : buildEnrStage1Url(p);
+        final portalUrl =
+            stage == 2 ? buildEnrStage2Url(p) : buildEnrStage1Url(p);
         final linkedTap = p.tapId != null
             ? state.permits.where((x) => x.id == p.tapId).firstOrNull
             : null;
@@ -574,6 +577,10 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
           now: now,
         );
         final linkUsable = linkCheck == EnrLinkCheck.valid;
+        // Server mode: tokens are not stored on the device; the PM loads the
+        // current one from the server when sharing.
+        final needsFetch =
+            state.remote && EnrLinkPolicy.tokenFor(p, stage).isEmpty;
         panels.add(actionCard(
           stage == 1
               ? 'Link #1 · ENR Resident Engineer (No Account / No PIN)'
@@ -593,9 +600,11 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                     ? AlstomBannerTone.info
                     : AlstomBannerTone.warning,
                 child: Text(
-                  linkUsable
-                      ? 'Single-use link · valid ${EnrLinkPolicy.linkTtl.inDays} days from issue. Re-issuing it disables the old one.'
-                      : 'This link has expired or was issued before secure links existed. Re-issue it before sending.',
+                  needsFetch
+                      ? 'Tap "Get Link #$stage" to load the secure single-use link from the server.'
+                      : linkUsable
+                          ? 'Single-use link · valid ${EnrLinkPolicy.linkTtl.inDays} days from issue. Re-issuing it disables the old one.'
+                          : 'This link has expired or was issued before secure links existed. Re-issue it before sending.',
                 ),
               ),
               const SizedBox(height: AlstomSpacing.md),
@@ -604,7 +613,17 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                 runSpacing: AlstomSpacing.md,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  AlstomQrCode(data: portalUrl, size: 128),
+                  if (needsFetch)
+                    ElevatedButton.icon(
+                      onPressed: () async {
+                        await ctrl.loadEnrLink(p);
+                        _toast('Link #$stage ready to share');
+                      },
+                      icon: const Icon(Icons.link, size: 18),
+                      label: Text('Get Link #$stage'),
+                    )
+                  else
+                    AlstomQrCode(data: portalUrl, size: 128),
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 380),
                     child: Column(
@@ -623,14 +642,14 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                               onPressed: !linkUsable
                                   ? null
                                   : () {
-                                Share.share(
-                                  buildEnrWhatsAppMessage(
-                                    p,
-                                    linkedTap,
-                                    stage: stage,
-                                  ),
-                                );
-                              },
+                                      Share.share(
+                                        buildEnrWhatsAppMessage(
+                                          p,
+                                          linkedTap,
+                                          stage: stage,
+                                        ),
+                                      );
+                                    },
                               icon: const Icon(Icons.share_outlined, size: 18),
                               label: Text(
                                 stage == 1
@@ -660,7 +679,8 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                             TextButton.icon(
                               onPressed: () async {
                                 await ctrl.reissueEnrLink(enr: p);
-                                _toast('Link #$stage re-issued · the old link no longer works');
+                                _toast(
+                                    'Link #$stage re-issued · the old link no longer works');
                               },
                               icon: const Icon(Icons.refresh, size: 18),
                               label: Text('Re-issue Link #$stage'),
@@ -707,14 +727,16 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                         onTap: () => _pickIsoDate(_enrEndDateCtrl),
                         decoration: const InputDecoration(
                           labelText: 'Date *',
-                          suffixIcon: Icon(Icons.calendar_today_outlined, size: 18),
+                          suffixIcon:
+                              Icon(Icons.calendar_today_outlined, size: 18),
                         ),
                       ),
                       const SizedBox(height: AlstomSpacing.md),
                       TextField(
                         controller: _enrCommentsCtrl,
                         maxLines: 2,
-                        decoration: const InputDecoration(labelText: 'Comments'),
+                        decoration:
+                            const InputDecoration(labelText: 'Comments'),
                       ),
                       const SizedBox(height: AlstomSpacing.md),
                       TextField(
@@ -732,7 +754,8 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                           ElevatedButton(
                             onPressed: () async {
                               if (_enrResEngCtrl.text.trim().isEmpty) {
-                                return _toast("Enter the resident engineer's name");
+                                return _toast(
+                                    "Enter the resident engineer's name");
                               }
                               await ctrl.endorseOrReturnEnr(
                                 enr: p,
@@ -742,12 +765,14 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                                 isReturn: false,
                               );
                             },
-                            child: const Text('Endorsed and sent to track engineering'),
+                            child: const Text(
+                                'Endorsed and sent to track engineering'),
                           ),
                           OutlinedButton(
                             onPressed: () async {
                               if (_enrResEngCtrl.text.trim().isEmpty) {
-                                return _toast("Enter the resident engineer's name");
+                                return _toast(
+                                    "Enter the resident engineer's name");
                               }
                               if (_enrReturnWhyCtrl.text.trim().isEmpty) {
                                 return _toast('Write the reason');
@@ -811,20 +836,24 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                         onTap: () => _pickIsoDate(_enrAppDateCtrl),
                         decoration: const InputDecoration(
                           labelText: 'Date *',
-                          suffixIcon: Icon(Icons.calendar_today_outlined, size: 18),
+                          suffixIcon:
+                              Icon(Icons.calendar_today_outlined, size: 18),
                         ),
                       ),
                       const SizedBox(height: AlstomSpacing.md),
                       DropdownButtonFormField<String>(
                         initialValue: _enrAppDecision,
-                        decoration: const InputDecoration(labelText: 'Decision *'),
+                        decoration:
+                            const InputDecoration(labelText: 'Decision *'),
                         items: const [
-                          DropdownMenuItem(value: 'Approved', child: Text('Approved')),
+                          DropdownMenuItem(
+                              value: 'Approved', child: Text('Approved')),
                           DropdownMenuItem(
                             value: 'Approved with conditions',
                             child: Text('Approved with conditions'),
                           ),
-                          DropdownMenuItem(value: 'Rejected', child: Text('Rejected')),
+                          DropdownMenuItem(
+                              value: 'Rejected', child: Text('Rejected')),
                         ],
                         onChanged: (v) {
                           if (v != null) setState(() => _enrAppDecision = v);
@@ -844,9 +873,11 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                           OutlinedButton.icon(
                             onPressed: () async {
                               final img = await _pickImage();
-                              if (img != null) setState(() => _enrAppPhoto = img);
+                              if (img != null)
+                                setState(() => _enrAppPhoto = img);
                             },
-                            icon: const Icon(Icons.add_a_photo_outlined, size: 18),
+                            icon: const Icon(Icons.add_a_photo_outlined,
+                                size: 18),
                             label: Text(_enrAppPhoto == null
                                 ? 'Photo of the approved copy'
                                 : 'Replace photo'),
@@ -855,7 +886,8 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                             const SizedBox(width: AlstomSpacing.md),
                             ClipRRect(
                               borderRadius: BorderRadius.circular(8),
-                              child: Image.memory(decPhoto, width: 64, height: 48, fit: BoxFit.cover),
+                              child: Image.memory(decPhoto,
+                                  width: 64, height: 48, fit: BoxFit.cover),
                             ),
                           ],
                         ],
@@ -929,7 +961,8 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
               ),
               TextField(
                 controller: _instrOtherCtrl,
-                decoration: const InputDecoration(labelText: 'Other instructions'),
+                decoration:
+                    const InputDecoration(labelText: 'Other instructions'),
               ),
               const SizedBox(height: AlstomSpacing.md),
               TextField(
@@ -943,7 +976,8 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                 controller: _ehsNotesCtrl,
                 maxLines: 3,
                 decoration: const InputDecoration(
-                  labelText: 'EHS notes / additional safety instructions (optional)',
+                  labelText:
+                      'EHS notes / additional safety instructions (optional)',
                   helperText:
                       'Saved on the permit when you validate — does not return the request.',
                 ),
@@ -1069,7 +1103,8 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                 const SizedBox(height: AlstomSpacing.sm),
                 TextField(
                   controller: _enrReqOtherCtrl,
-                  decoration: const InputDecoration(labelText: 'Other request *'),
+                  decoration:
+                      const InputDecoration(labelText: 'Other request *'),
                 ),
               ],
               const SizedBox(height: AlstomSpacing.md),
@@ -1082,7 +1117,8 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                       onTap: () => _pickIsoDate(_enrDateFromCtrl),
                       decoration: const InputDecoration(
                         labelText: 'Date from *',
-                        suffixIcon: Icon(Icons.calendar_today_outlined, size: 18),
+                        suffixIcon:
+                            Icon(Icons.calendar_today_outlined, size: 18),
                       ),
                     ),
                   ),
@@ -1094,7 +1130,8 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                       onTap: () => _pickIsoDate(_enrDateToCtrl),
                       decoration: const InputDecoration(
                         labelText: 'Date to *',
-                        suffixIcon: Icon(Icons.calendar_today_outlined, size: 18),
+                        suffixIcon:
+                            Icon(Icons.calendar_today_outlined, size: 18),
                       ),
                     ),
                   ),
@@ -1157,12 +1194,14 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                 const SizedBox(height: AlstomSpacing.md),
                 TextField(
                   controller: _enrProtocolCtrl,
-                  decoration: const InputDecoration(labelText: 'Site protocol No. *'),
+                  decoration:
+                      const InputDecoration(labelText: 'Site protocol No. *'),
                 ),
                 const SizedBox(height: AlstomSpacing.md),
                 TextField(
                   controller: _enrAnnounceNoCtrl,
-                  decoration: const InputDecoration(labelText: 'Announcement No. *'),
+                  decoration:
+                      const InputDecoration(labelText: 'Announcement No. *'),
                 ),
               ],
               const SizedBox(height: AlstomSpacing.lg),
@@ -1230,7 +1269,8 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
             : 0;
         final limitReached = spCount >= 2;
         final lenWarn = PtwEngine.slackness30LengthWarning(p.fields);
-        final sideWarn = PtwEngine.slackness30SideWarning(p, state.permits, now);
+        final sideWarn =
+            PtwEngine.slackness30SideWarning(p, state.permits, now);
 
         panels.add(actionCard(
           'Issue permit',
@@ -1489,14 +1529,16 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
           ],
         ),
       ));
-    } else if (const {'open', 'overdue', 'expired', 'cancelled'}.contains(eff)) {
+    } else if (const {'open', 'overdue', 'expired', 'cancelled'}
+        .contains(eff)) {
       final bi = PtwEngine.activeBookIn(p);
       final needEnr = PtwEngine.needsEnr(p);
       final overdueWin = needEnr ? PtwEngine.overdueDailyWindow(p, now) : null;
-      final picReqWin =
-          (needEnr && role == PtwRole.pic && (eff == 'open' || eff == 'overdue'))
-              ? PtwEngine.nextPicRequestableDailyWindow(p, now)
-              : null;
+      final picReqWin = (needEnr &&
+              role == PtwRole.pic &&
+              (eff == 'open' || eff == 'overdue'))
+          ? PtwEngine.nextPicRequestableDailyWindow(p, now)
+          : null;
       final pmConfirmWin =
           (needEnr && pm && (eff == 'open' || eff == 'overdue'))
               ? PtwEngine.nextPmConfirmableDailyWindow(p, now)
@@ -1551,8 +1593,8 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                     ),
                   ),
                   OutlinedButton(
-                    onPressed: () =>
-                        _showRequestDailyWindowDialog(context, p, picReqWin, ctrl),
+                    onPressed: () => _showRequestDailyWindowDialog(
+                        context, p, picReqWin, ctrl),
                     child: const Text('Adjust time & request'),
                   ),
                   TextButton(
@@ -1589,8 +1631,8 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                 runSpacing: AlstomSpacing.sm,
                 children: [
                   ElevatedButton(
-                    onPressed: () =>
-                        _showConfirmDailyWindowDialog(context, p, pmConfirmWin, ctrl),
+                    onPressed: () => _showConfirmDailyWindowDialog(
+                        context, p, pmConfirmWin, ctrl),
                     child: const Text('Confirm daily window'),
                   ),
                   OutlinedButton(
@@ -1799,7 +1841,8 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
               TextField(
                 controller: _bNoCtrl,
                 decoration: InputDecoration(
-                  labelText: needEnr ? 'Block permit No. *' : 'Block permit No.',
+                  labelText:
+                      needEnr ? 'Block permit No. *' : 'Block permit No.',
                 ),
               ),
               const SizedBox(height: AlstomSpacing.md),
@@ -1810,7 +1853,8 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                       controller: _bStartCtrl,
                       readOnly: true,
                       onTap: () => _pickTime(_bStartCtrl),
-                      decoration: const InputDecoration(labelText: 'Block start'),
+                      decoration:
+                          const InputDecoration(labelText: 'Block start'),
                     ),
                   ),
                   const SizedBox(width: AlstomSpacing.md),
@@ -1851,7 +1895,8 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                     const SizedBox(width: AlstomSpacing.md),
                     ClipRRect(
                       borderRadius: BorderRadius.circular(8),
-                      child: Image.memory(bpImg, width: 64, height: 48, fit: BoxFit.cover),
+                      child: Image.memory(bpImg,
+                          width: 64, height: 48, fit: BoxFit.cover),
                     ),
                   ],
                 ],
@@ -1924,7 +1969,8 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                 TextField(
                   controller: _renewWorkersCtrl,
                   keyboardType: TextInputType.number,
-                  decoration: const InputDecoration(labelText: 'No. of workers *'),
+                  decoration:
+                      const InputDecoration(labelText: 'No. of workers *'),
                 ),
               ],
               const SizedBox(height: AlstomSpacing.md),
@@ -1977,7 +2023,8 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                 initialValue: _closeResult,
                 decoration: const InputDecoration(labelText: 'Result *'),
                 items: const [
-                  DropdownMenuItem(value: 'Completed', child: Text('Completed')),
+                  DropdownMenuItem(
+                      value: 'Completed', child: Text('Completed')),
                   DropdownMenuItem(
                     value: 'Not completed / cancelled',
                     child: Text('Not completed / cancelled'),
@@ -2094,7 +2141,8 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                             permit: p,
                             result: _closeResult,
                             why: _closeWhyCtrl.text,
-                            damage: p.type == PermitType.swap ? _closeDamage : null,
+                            damage:
+                                p.type == PermitType.swap ? _closeDamage : null,
                             updatedConditions:
                                 p.type == PermitType.swap ? updatedCond : null,
                             sign: sign,
@@ -2127,7 +2175,8 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                 ),
                 const SizedBox(height: AlstomSpacing.md),
                 DropdownButtonFormField<String>(
-                  initialValue: _cancelReasonCat.isEmpty ? null : _cancelReasonCat,
+                  initialValue:
+                      _cancelReasonCat.isEmpty ? null : _cancelReasonCat,
                   isExpanded: true,
                   decoration: const InputDecoration(
                     labelText: 'Cancellation reason (10.1)',
@@ -2226,7 +2275,8 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
           Text('$req · ENR Notice '),
           if (e != null) ...[
             InkWell(
-              onTap: () => ctrl.selectPermit(e.id, switchToPermitsIfNeeded: true),
+              onTap: () =>
+                  ctrl.selectPermit(e.id, switchToPermitsIfNeeded: true),
               child: Text(
                 e.number ?? e.displayLabel,
                 style: const TextStyle(
@@ -2251,15 +2301,15 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
   }
 
   Widget _buildLinkedTapRow(Permit p, List<Permit> all, PtwController ctrl) {
-    final tp = p.tapId != null
-        ? all.where((x) => x.id == p.tapId).firstOrNull
-        : null;
+    final tp =
+        p.tapId != null ? all.where((x) => x.id == p.tapId).firstOrNull : null;
     return Row(
       children: [
         const Text('Linked TAP: '),
         if (tp != null)
           InkWell(
-            onTap: () => ctrl.selectPermit(tp.id, switchToPermitsIfNeeded: true),
+            onTap: () =>
+                ctrl.selectPermit(tp.id, switchToPermitsIfNeeded: true),
             child: Text(
               tp.displayLabel,
               style: const TextStyle(
@@ -2275,7 +2325,8 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
     );
   }
 
-  Widget _buildDetailsContent(BuildContext context, Permit p, List<Permit> all) {
+  Widget _buildDetailsContent(
+      BuildContext context, Permit p, List<Permit> all) {
     final f = p.fields;
     final tt = Theme.of(context).textTheme;
     final cs = Theme.of(context).colorScheme;
@@ -2346,14 +2397,16 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
         addKv('KP', '${tp.strField('kpFrom')} – ${tp.strField('kpTo')}');
         addKv('Distance d', tp.strField('dist'));
       }
-      addKv('Executing company / PIC', '${p.strField('company')} / ${p.strField('pic')}');
+      addKv('Executing company / PIC',
+          '${p.strField('company')} / ${p.strField('pic')}');
       addKv('Work', p.strField('desc'));
     } else if (p.type == PermitType.tap) {
       addKv('Permit', p.strField('kind'));
       if (p.strField('kind') == 'Permit to Resume') {
         addKv('Previous permit No.', p.strField('prevNo'));
       }
-      addKv('Date', PtwFormatters.fmtDateDmy(p.strField('reqDate'), fallback: ''));
+      addKv('Date',
+          PtwFormatters.fmtDateDmy(p.strField('reqDate'), fallback: ''));
       addHeader('PART 1 · REQUEST');
       addKv('Company', p.strField('company'));
       if (p.strField('company') == 'Subcontractor') {
@@ -2372,14 +2425,27 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
       addKv('From KP', p.strField('kpFrom'));
       addKv('To KP', p.strField('kpTo'));
       addKv('Length (m)', p.strField('length'));
-      addKv('Zone', p.strField('zone') == 'Other' ? 'Other: ${p.strField('zone_o')}' : p.strField('zone'));
-      addKv('Distance d from the track', kDistanceLabels[p.strField('dist')] ?? p.strField('dist'));
+      addKv(
+          'Zone',
+          p.strField('zone') == 'Other'
+              ? 'Other: ${p.strField('zone_o')}'
+              : p.strField('zone'));
+      addKv('Distance d from the track',
+          kDistanceLabels[p.strField('dist')] ?? p.strField('dist'));
       addHeader('Work');
-      addKv('Activity', p.listField('activity').map((x) => x == 'Other' ? 'Other: ${p.strField('activity_o')}' : x).join(', '));
+      addKv(
+          'Activity',
+          p
+              .listField('activity')
+              .map((x) =>
+                  x == 'Other' ? 'Other: ${p.strField('activity_o')}' : x)
+              .join(', '));
       addKv('Description of the work', p.strField('desc'));
       addKv('Equipment & tools', p.strField('equip'));
-      addKv('Date from', PtwFormatters.fmtDateDmy(p.strField('dateFrom'), fallback: ''));
-      addKv('Date to', PtwFormatters.fmtDateDmy(p.strField('dateTo'), fallback: ''));
+      addKv('Date from',
+          PtwFormatters.fmtDateDmy(p.strField('dateFrom'), fallback: ''));
+      addKv('Date to',
+          PtwFormatters.fmtDateDmy(p.strField('dateTo'), fallback: ''));
       addKv('Time from', p.strField('timeFrom'));
       addKv('Time to', p.strField('timeTo'));
       addKv('Shift', p.strField('shift'));
@@ -2391,7 +2457,13 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
       if (f['workersList'] == true) addKv('Workers list attached', 'Yes');
       final ehsMap = p.mapField('ehsP');
       if (ehsMap.isNotEmpty) {
-        addKv('EHS permits', ehsMap.entries.map((e) => e.key == 'Other' ? 'Other: ${e.value}' : '${e.key} No. ${e.value}').join(', '));
+        addKv(
+            'EHS permits',
+            ehsMap.entries
+                .map((e) => e.key == 'Other'
+                    ? 'Other: ${e.value}'
+                    : '${e.key} No. ${e.value}')
+                .join(', '));
       }
       addKv('SWAP', p.strField('swapYN'));
       if (p.strField('swapYN') == 'Yes') addKv('SWAP No.', p.strField('swap'));
@@ -2408,17 +2480,24 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
       }
       addKv('Discipline', p.strField('discipline'));
       addKv('Requester (name / mobile)', p.strField('requester'));
-      addKv('Date', PtwFormatters.fmtDateDmy(p.strField('reqDate'), fallback: ''));
+      addKv('Date',
+          PtwFormatters.fmtDateDmy(p.strField('reqDate'), fallback: ''));
       addKv('PIC (name / mobile)', p.strField('pic'));
       addKv('No. of workers', p.strField('workers'));
       addKv('Building', p.strField('building'));
       addKv('Level', p.strField('level'));
       addKv('Room name / No.', p.strField('room'));
-      addKv('Room owner', p.strField('roomOwner') == 'Other' ? 'Other: ${p.strField('roomOwner_o')}' : p.strField('roomOwner'));
+      addKv(
+          'Room owner',
+          p.strField('roomOwner') == 'Other'
+              ? 'Other: ${p.strField('roomOwner_o')}'
+              : p.strField('roomOwner'));
       addKv('Description of the work', p.strField('desc'));
       addKv('Equipment & tools', p.strField('equip'));
-      addKv('Date from', PtwFormatters.fmtDateDmy(p.strField('dateFrom'), fallback: ''));
-      addKv('Date to', PtwFormatters.fmtDateDmy(p.strField('dateTo'), fallback: ''));
+      addKv('Date from',
+          PtwFormatters.fmtDateDmy(p.strField('dateFrom'), fallback: ''));
+      addKv('Date to',
+          PtwFormatters.fmtDateDmy(p.strField('dateTo'), fallback: ''));
       addKv('Time from', p.strField('timeFrom'));
       addKv('Time to', p.strField('timeTo'));
       addKv('Shift', p.strField('shift'));
@@ -2428,10 +2507,17 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
       if (f['workersList'] == true) addKv('Workers list attached', 'Yes');
       final ehsMap = p.mapField('ehsP');
       if (ehsMap.isNotEmpty) {
-        addKv('EHS permits', ehsMap.entries.map((e) => e.key == 'Other' ? 'Other: ${e.value}' : '${e.key} No. ${e.value}').join(', '));
+        addKv(
+            'EHS permits',
+            ehsMap.entries
+                .map((e) => e.key == 'Other'
+                    ? 'Other: ${e.value}'
+                    : '${e.key} No. ${e.value}')
+                .join(', '));
       }
       addKv('Isolation / LOTO', p.strField('loto'));
-      if (p.strField('loto') == 'Required') addKv('LOTO No.', p.strField('lotoNo'));
+      if (p.strField('loto') == 'Required')
+        addKv('LOTO No.', p.strField('lotoNo'));
       addKv('SWAP', p.strField('swapYN'));
       if (p.strField('swapYN') == 'Yes') addKv('SWAP No.', p.strField('swap'));
       addKv('Emergency contact', p.strField('emergency'));
@@ -2440,8 +2526,13 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
       }
     } else if (p.type == PermitType.swap) {
       addKv('TAP / GWP No.', p.strField('link'));
-      addKv('Date', PtwFormatters.fmtDateDmy(p.strField('reqDate'), fallback: ''));
-      addKv('HOST (owner)', p.strField('host') == 'Other' ? 'Other: ${p.strField('host_o')}' : p.strField('host'));
+      addKv('Date',
+          PtwFormatters.fmtDateDmy(p.strField('reqDate'), fallback: ''));
+      addKv(
+          'HOST (owner)',
+          p.strField('host') == 'Other'
+              ? 'Other: ${p.strField('host_o')}'
+              : p.strField('host'));
       addKv('GUEST', p.strField('company'));
       if (p.strField('company') == 'Subcontractor') {
         addKv('Subcontractor name', p.strField('subName'));
@@ -2454,12 +2545,20 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
       addKv('No. of workers', p.strField('workers'));
       addKv('Emergency phone', p.strField('emergency'));
       addKv('Description of the work (tools and method)', p.strField('desc'));
-      addKv('Date from', PtwFormatters.fmtDateDmy(p.strField('dateFrom'), fallback: ''));
-      addKv('Date to', PtwFormatters.fmtDateDmy(p.strField('dateTo'), fallback: ''));
+      addKv('Date from',
+          PtwFormatters.fmtDateDmy(p.strField('dateFrom'), fallback: ''));
+      addKv('Date to',
+          PtwFormatters.fmtDateDmy(p.strField('dateTo'), fallback: ''));
       addKv('Time from', p.strField('timeFrom'));
       addKv('Time to', p.strField('timeTo'));
       addHeader('Hazards');
-      addKv('Hazards', p.listField('hazards').map((x) => x == 'Other' ? 'Other: ${p.strField('hazards_o')}' : x).join(', '));
+      addKv(
+          'Hazards',
+          p
+              .listField('hazards')
+              .map(
+                  (x) => x == 'Other' ? 'Other: ${p.strField('hazards_o')}' : x)
+              .join(', '));
       addHeader('PART 3 · AREA CONDITION (with photos)');
       final condItems = p.conditionItems();
       if (condItems.isNotEmpty) {
@@ -2552,7 +2651,8 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Request Daily Window · ${PtwFormatters.fmtDateDmy(window.date)}'),
+        title: Text(
+            'Request Daily Window · ${PtwFormatters.fmtDateDmy(window.date)}'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2564,14 +2664,16 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                 Expanded(
                   child: TextField(
                     controller: startCtrl,
-                    decoration: const InputDecoration(labelText: 'From (HH:MM) *'),
+                    decoration:
+                        const InputDecoration(labelText: 'From (HH:MM) *'),
                   ),
                 ),
                 const SizedBox(width: AlstomSpacing.sm),
                 Expanded(
                   child: TextField(
                     controller: endCtrl,
-                    decoration: const InputDecoration(labelText: 'To (HH:MM) *'),
+                    decoration:
+                        const InputDecoration(labelText: 'To (HH:MM) *'),
                   ),
                 ),
               ],
@@ -2585,7 +2687,8 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
           ),
           ElevatedButton(
             onPressed: () {
-              if (startCtrl.text.trim().isEmpty || endCtrl.text.trim().isEmpty) {
+              if (startCtrl.text.trim().isEmpty ||
+                  endCtrl.text.trim().isEmpty) {
                 return;
               }
               Navigator.pop(ctx, true);
@@ -2633,27 +2736,31 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
         builder: (ctx, setDialogState) {
           final photoBytes = PtwImageHelper.decodeDataUrl(bpPhoto);
           return AlertDialog(
-            title: Text('Confirm Daily Window · ${PtwFormatters.fmtDateDmy(window.date)}'),
+            title: Text(
+                'Confirm Daily Window · ${PtwFormatters.fmtDateDmy(window.date)}'),
             content: SingleChildScrollView(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text('${window.requestType} · Planned: ${window.plannedStart}–${window.plannedEnd}'),
+                  Text(
+                      '${window.requestType} · Planned: ${window.plannedStart}–${window.plannedEnd}'),
                   const SizedBox(height: AlstomSpacing.md),
                   Row(
                     children: [
                       Expanded(
                         child: TextField(
                           controller: startCtrl,
-                          decoration: const InputDecoration(labelText: 'Confirmed start (HH:MM) *'),
+                          decoration: const InputDecoration(
+                              labelText: 'Confirmed start (HH:MM) *'),
                         ),
                       ),
                       const SizedBox(width: AlstomSpacing.sm),
                       Expanded(
                         child: TextField(
                           controller: endCtrl,
-                          decoration: const InputDecoration(labelText: 'Confirmed end (HH:MM) *'),
+                          decoration: const InputDecoration(
+                              labelText: 'Confirmed end (HH:MM) *'),
                         ),
                       ),
                     ],
@@ -2666,7 +2773,8 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                   const SizedBox(height: AlstomSpacing.md),
                   TextField(
                     controller: noCtrl,
-                    decoration: const InputDecoration(labelText: 'Block permit No.'),
+                    decoration:
+                        const InputDecoration(labelText: 'Block permit No.'),
                   ),
                   const SizedBox(height: AlstomSpacing.md),
                   Row(
@@ -2677,11 +2785,14 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                           if (img != null) setDialogState(() => bpPhoto = img);
                         },
                         icon: const Icon(Icons.add_a_photo_outlined, size: 18),
-                        label: Text(bpPhoto == null ? 'Block permit photo' : 'Replace photo'),
+                        label: Text(bpPhoto == null
+                            ? 'Block permit photo'
+                            : 'Replace photo'),
                       ),
                       if (photoBytes != null) ...[
                         const SizedBox(width: 8),
-                        Image.memory(photoBytes, width: 48, height: 36, fit: BoxFit.cover),
+                        Image.memory(photoBytes,
+                            width: 48, height: 36, fit: BoxFit.cover),
                       ],
                     ],
                   ),
@@ -2695,7 +2806,8 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
               ),
               ElevatedButton(
                 onPressed: () {
-                  if (startCtrl.text.trim().isEmpty || endCtrl.text.trim().isEmpty) {
+                  if (startCtrl.text.trim().isEmpty ||
+                      endCtrl.text.trim().isEmpty) {
                     return;
                   }
                   Navigator.pop(ctx, true);
@@ -2803,7 +2915,8 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
         'active' => const StatusMeta('Active on track', StatusKind.wait),
         'handed-back' => const StatusMeta('Line handed back', StatusKind.open),
         'cancelled-enr' => const StatusMeta('Cancelled by ENR', StatusKind.bad),
-        'not-used' => const StatusMeta('Not used (Contractor)', StatusKind.neutral),
+        'not-used' =>
+          const StatusMeta('Not used (Contractor)', StatusKind.neutral),
         _ => StatusMeta(w.status, StatusKind.neutral),
       };
     }
@@ -2821,7 +2934,8 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                 final meta = winMeta(w);
                 final isPic = state.role == PtwRole.pic;
                 final canPicAct = isPic && w.status == 'planned';
-                final canPmAct = pm && (w.status == 'requested' || w.status == 'planned');
+                final canPmAct =
+                    pm && (w.status == 'requested' || w.status == 'planned');
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -2832,11 +2946,13 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                       children: [
                         Text(
                           PtwFormatters.fmtDateDmy(w.date),
-                          style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                          style: tt.titleSmall
+                              ?.copyWith(fontWeight: FontWeight.w700),
                         ),
                         Text(
                           '${w.effectiveStart}–${w.effectiveEnd}',
-                          style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                          style: tt.bodyMedium
+                              ?.copyWith(fontWeight: FontWeight.w600),
                         ),
                         AlstomStatusPill(label: meta.label, kind: meta.kind),
                       ],
@@ -2885,8 +3001,8 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                           ],
                           if (canPmAct) ...[
                             OutlinedButton(
-                              onPressed: () =>
-                                  _showConfirmDailyWindowDialog(context, p, w, ctrl),
+                              onPressed: () => _showConfirmDailyWindowDialog(
+                                  context, p, w, ctrl),
                               child: const Text('Confirm'),
                             ),
                             TextButton(
@@ -2943,7 +3059,8 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                             style: Theme.of(context).textTheme.titleSmall,
                           ),
                           const SizedBox(height: 6),
-                          Text('Block: ${b.blockStart} – ${b.blockEnd} · Workers: ${b.workers}'),
+                          Text(
+                              'Block: ${b.blockStart} – ${b.blockEnd} · Workers: ${b.workers}'),
                           Text(
                             'Book-in: ${PtwFormatters.fmtHm(b.inAt)} · '
                             'Go-ahead: ${b.go != null ? '${PtwFormatters.fmtHm(b.go!.timestamp)} ${b.go!.name}' : 'waiting'}',
@@ -2982,10 +3099,12 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                   DataRow(
                     cells: [
                       DataCell(Text(PtwFormatters.fmtDateDmy(b.date))),
-                      DataCell(Text(b.blockPost.isNotEmpty ? b.blockPost : '–')),
+                      DataCell(
+                          Text(b.blockPost.isNotEmpty ? b.blockPost : '–')),
                       DataCell(Text(b.blockNo.isNotEmpty ? b.blockNo : '–')),
                       DataCell(Text('${b.blockStart} – ${b.blockEnd}')),
-                      DataCell(Text(b.inAt != null ? PtwFormatters.fmtHm(b.inAt) : '–')),
+                      DataCell(Text(
+                          b.inAt != null ? PtwFormatters.fmtHm(b.inAt) : '–')),
                       DataCell(Text(b.go != null
                           ? '${PtwFormatters.fmtHm(b.go!.timestamp)} ${b.go!.name}'
                           : 'waiting')),

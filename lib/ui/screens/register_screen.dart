@@ -8,7 +8,6 @@ import 'package:share_plus/share_plus.dart';
 import '../../core/config/ptw_config.dart';
 import '../../core/utils/csv_exporter.dart';
 import '../../core/utils/kp_parser.dart';
-import '../../data/models/permit_models.dart';
 import '../../domain/signature_registry.dart';
 import '../../state/ptw_controller.dart';
 import '../../theme/alstom_brand_theme.dart';
@@ -65,7 +64,8 @@ class RegisterScreen extends ConsumerWidget {
                 runSpacing: AlstomSpacing.sm,
                 children: [
                   OutlinedButton.icon(
-                    onPressed: () => _showVerifyCodeDialog(context, state.permits),
+                    onPressed: () =>
+                        _showVerifyCodeDialog(context, ctrl.verifyCode),
                     icon: const Icon(Icons.verified_user_outlined, size: 18),
                     label: const Text('Verify #CODE'),
                   ),
@@ -76,7 +76,8 @@ class RegisterScreen extends ConsumerWidget {
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
                           const SnackBar(
-                            content: Text('Register copied – paste it into Excel'),
+                            content:
+                                Text('Register copied – paste it into Excel'),
                           ),
                         );
                       }
@@ -191,7 +192,8 @@ class RegisterScreen extends ConsumerWidget {
                           children: [
                             for (final ev in recentEvents)
                               Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 4),
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 4),
                                 child: Text.rich(
                                   TextSpan(
                                     style: tt.bodyMedium,
@@ -307,63 +309,90 @@ class _MobileRegisterCards extends StatelessWidget {
 }
 
 /// Checks a `#CODE` printed on a PDF against the signatures in the register.
-Future<void> _showVerifyCodeDialog(BuildContext context, List<Permit> permits) {
+Future<void> _showVerifyCodeDialog(
+  BuildContext context,
+  Future<List<SignatureMatch>> Function(String code) lookup,
+) {
   final codeCtrl = TextEditingController();
   List<SignatureMatch>? result;
+  String? error;
+  var busy = false;
   return showDialog<void>(
     context: context,
     builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setState) => AlertDialog(
-        title: const Text('Verify signature #CODE'),
-        content: SizedBox(
-          width: 460,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextField(
-                controller: codeCtrl,
-                autofocus: true,
-                textCapitalization: TextCapitalization.characters,
-                decoration: const InputDecoration(
-                  labelText: 'Code printed on the form (e.g. #A1B2C3)',
+      builder: (ctx, setState) {
+        Future<void> verify() async {
+          setState(() {
+            busy = true;
+            error = null;
+            result = null;
+          });
+          try {
+            final r = await lookup(codeCtrl.text);
+            setState(() => result = r);
+          } catch (e) {
+            // Could not check (offline / too many attempts): never "verified".
+            setState(() => error = 'Could not check the code now ($e). '
+                'Treat the document as NOT verified until it can be checked.');
+          } finally {
+            setState(() => busy = false);
+          }
+        }
+
+        return AlertDialog(
+          title: const Text('Verify signature #CODE'),
+          content: SizedBox(
+            width: 460,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                TextField(
+                  controller: codeCtrl,
+                  autofocus: true,
+                  textCapitalization: TextCapitalization.characters,
+                  decoration: const InputDecoration(
+                    labelText: 'Code printed on the form (e.g. #A1B2C3)',
+                  ),
+                  onSubmitted: (_) => verify(),
                 ),
-                onSubmitted: (_) => setState(() =>
-                    result = SignatureRegistry.findByCode(permits, codeCtrl.text)),
-              ),
-              const SizedBox(height: AlstomSpacing.md),
-              if (result != null)
-                if (result!.isEmpty)
-                  const AlstomBanner(
-                    tone: AlstomBannerTone.error,
-                    child: Text(
-                      'Not found in this register. Treat the document as NOT verified.',
-                    ),
-                  )
-                else
-                  for (final m in result!)
-                    AlstomBanner(
-                      tone: AlstomBannerTone.success,
+                const SizedBox(height: AlstomSpacing.md),
+                if (busy) const LinearProgressIndicator(),
+                if (error != null)
+                  AlstomBanner(
+                      tone: AlstomBannerTone.warning, child: Text(error!)),
+                if (result != null)
+                  if (result!.isEmpty)
+                    const AlstomBanner(
+                      tone: AlstomBannerTone.error,
                       child: Text(
-                        '${m.permitLabel} · ${m.act}\n${m.name} (${m.role}) · '
-                        '${PtwFormatters.fmtDateTimeShort(m.timestamp)}',
+                        'Not found in this register. Treat the document as NOT verified.',
                       ),
-                    ),
-            ],
+                    )
+                  else
+                    for (final m in result!)
+                      AlstomBanner(
+                        tone: AlstomBannerTone.success,
+                        child: Text(
+                          '${m.permitLabel} · ${m.act}\n${m.name} (${m.role}) · '
+                          '${PtwFormatters.fmtDateTimeShort(m.timestamp)}',
+                        ),
+                      ),
+              ],
+            ),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Close'),
-          ),
-          ElevatedButton(
-            onPressed: () => setState(() =>
-                result = SignatureRegistry.findByCode(permits, codeCtrl.text)),
-            child: const Text('Verify'),
-          ),
-        ],
-      ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Close'),
+            ),
+            ElevatedButton(
+              onPressed: busy ? null : verify,
+              child: const Text('Verify'),
+            ),
+          ],
+        );
+      },
     ),
   ).whenComplete(codeCtrl.dispose);
 }

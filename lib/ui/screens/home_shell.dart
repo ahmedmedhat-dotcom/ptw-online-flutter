@@ -57,7 +57,8 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       ErrorLog.record('backup.export', e, st);
       if (!context.mounted) return;
       await Clipboard.setData(ClipboardData(text: await ctrl.exportBackup()));
-      _snack(context, 'Could not save the file · backup JSON copied to clipboard instead');
+      _snack(context,
+          'Could not save the file · backup JSON copied to clipboard instead');
     }
   }
 
@@ -109,11 +110,67 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       final count = await ctrl.importBackup(json);
       if (context.mounted) _snack(context, 'Backup imported · $count permits');
     } on FormatException catch (e) {
-      if (context.mounted) _snack(context, 'Import failed: ${e.message}. Nothing was changed.');
+      if (context.mounted)
+        _snack(context, 'Import failed: ${e.message}. Nothing was changed.');
     } catch (e, st) {
       ErrorLog.record('backup.import', e, st);
-      if (context.mounted) _snack(context, 'Import failed. Nothing was changed.');
+      if (context.mounted)
+        _snack(context, 'Import failed. Nothing was changed.');
     }
+  }
+
+  Future<void> _guard(
+      BuildContext context, Future<void> Function() fn, String done) async {
+    try {
+      await fn();
+      if (context.mounted) _snack(context, done);
+    } catch (e, st) {
+      ErrorLog.record('home.action', e, st);
+      if (context.mounted) _snack(context, 'Failed: $e');
+    }
+  }
+
+  Future<void> _changePassword(BuildContext context, PtwController ctrl) async {
+    final c1 = TextEditingController();
+    final c2 = TextEditingController();
+    final pw = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Change password'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+                controller: c1,
+                obscureText: true,
+                decoration: const InputDecoration(
+                    labelText: 'New password (12+ characters)')),
+            TextField(
+                controller: c2,
+                obscureText: true,
+                decoration:
+                    const InputDecoration(labelText: 'Repeat new password')),
+          ],
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel')),
+          ElevatedButton(
+              onPressed: () => Navigator.of(ctx).pop(c1.text),
+              child: const Text('Save')),
+        ],
+      ),
+    );
+    final repeat = c2.text;
+    c1.dispose();
+    c2.dispose();
+    if (pw == null || !context.mounted) return;
+    if (pw.length < 12 || pw != repeat) {
+      _snack(context, 'Use at least 12 characters and type it twice the same.');
+      return;
+    }
+    await _guard(context, () => ctrl.changePassword(pw), 'Password changed');
   }
 
   Future<void> _copyErrorLog(BuildContext context) async {
@@ -166,7 +223,8 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     }
     if (choice != 'reset') return;
     await ctrl.resetDemoData();
-    _snack(context, 'Sample permits restored · previous data kept as device backup');
+    _snack(context,
+        'Sample permits restored · previous data kept as device backup');
   }
 
   @override
@@ -177,7 +235,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
     if (_lastRole != state.role) {
       _lastRole = state.role;
-      _nameCtrl.text = state.roleNames[state.role.code] ?? '';
+      _nameCtrl.text = state.currentUserName;
     }
 
     if (state.loading) {
@@ -188,7 +246,8 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
     final taskCount = state.projectPermits
         .where(
-          (p) => PtwEngine.todoForRole(p, state.role, state.permits, now) != null,
+          (p) =>
+              PtwEngine.todoForRole(p, state.role, state.permits, now) != null,
         )
         .length;
 
@@ -325,14 +384,15 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       ),
       items: [
         for (final p in kProjects.values)
-          DropdownMenuItem(
-            value: p.code,
-            child: Text(
-              p.displayLabel,
-              overflow: TextOverflow.ellipsis,
-              style: tt.bodyMedium,
+          if (state.availableProjects.contains(p.code))
+            DropdownMenuItem(
+              value: p.code,
+              child: Text(
+                p.displayLabel,
+                overflow: TextOverflow.ellipsis,
+                style: tt.bodyMedium,
+              ),
             ),
-          ),
       ],
       onChanged: (v) {
         if (v != null) ctrl.setProject(v);
@@ -348,7 +408,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       ),
       items: [
-        for (final r in PtwRole.values)
+        for (final r in state.availableRoles)
           DropdownMenuItem(
             value: r,
             child: Text(
@@ -363,11 +423,15 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       },
     );
 
+    // Server mode: the name comes from the admin-managed profile.
     final nameField = TextField(
       controller: _nameCtrl,
-      onChanged: ctrl.setCurrentUserName,
-      decoration: const InputDecoration(
-        labelText: 'Your name',
+      readOnly: state.remote,
+      onChanged: state.remote ? null : ctrl.setCurrentUserName,
+      decoration: InputDecoration(
+        labelText: state.remote
+            ? 'Signed in · ${state.account?.company ?? ''}'
+            : 'Your name',
         hintText: 'Name for approvals',
         isDense: true,
         contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -424,27 +488,46 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                 await _copyErrorLog(context);
               case 'reset':
                 await _confirmReset(context, ctrl);
+              case 'refresh':
+                await _guard(
+                    context, ctrl.refreshFromServer, 'Permits reloaded');
+              case 'password':
+                await _changePassword(context, ctrl);
+              case 'signout':
+                await ctrl.signOut();
             }
           },
-          itemBuilder: (_) => const [
-            PopupMenuItem(
-              value: 'export',
-              child: Text('Export backup (JSON)'),
-            ),
-            PopupMenuItem(
-              value: 'import',
-              child: Text('Import backup (JSON)'),
-            ),
-            PopupMenuItem(
-              value: 'errors',
-              child: Text('Copy error log'),
-            ),
-            PopupMenuDivider(),
-            PopupMenuItem(
-              value: 'reset',
-              child: Text('Reset sample demo data…'),
-            ),
-          ],
+          itemBuilder: (_) => state.remote
+              ? const [
+                  PopupMenuItem(
+                      value: 'refresh', child: Text('Reload from server')),
+                  PopupMenuItem(
+                      value: 'export', child: Text('Export backup (JSON)')),
+                  PopupMenuItem(value: 'errors', child: Text('Copy error log')),
+                  PopupMenuDivider(),
+                  PopupMenuItem(
+                      value: 'password', child: Text('Change password')),
+                  PopupMenuItem(value: 'signout', child: Text('Sign out')),
+                ]
+              : const [
+                  PopupMenuItem(
+                    value: 'export',
+                    child: Text('Export backup (JSON)'),
+                  ),
+                  PopupMenuItem(
+                    value: 'import',
+                    child: Text('Import backup (JSON)'),
+                  ),
+                  PopupMenuItem(
+                    value: 'errors',
+                    child: Text('Copy error log'),
+                  ),
+                  PopupMenuDivider(),
+                  PopupMenuItem(
+                    value: 'reset',
+                    child: Text('Reset sample demo data…'),
+                  ),
+                ],
         ),
       ],
     );
@@ -535,7 +618,8 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               if (badge != null && badge > 0) ...[
                 const SizedBox(width: 6),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
                   decoration: BoxDecoration(
                     color: AlstomColors.signalRed,
                     borderRadius: BorderRadius.circular(10),
