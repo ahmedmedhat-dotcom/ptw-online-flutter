@@ -63,7 +63,7 @@ flutter build apk --release
   - [lib/domain/enr_link_policy.dart](lib/domain/enr_link_policy.dart) — 256-bit ENR link tokens, 7-day expiry, single use, deep-link parsing
   - [lib/core/security/pin_hasher.dart](lib/core/security/pin_hasher.dart), [lib/core/security/pin_lockout.dart](lib/core/security/pin_lockout.dart) — salted PBKDF2-HMAC-SHA256 (legacy `h53` hashes upgraded on next correct PIN); 5 wrong PINs -> escalating lock
   - [lib/core/logging/error_log.dart](lib/core/logging/error_log.dart) — structured local error log (`ptw.errors`), `remoteSink` hook for Sentry/Crashlytics
-  - Storage: versioned envelope `{"schema":3,"permits":[...]}`; unreadable data is preserved in `ptw.v2.corrupt` (never re-seeded silently); reset/import keep `ptw.v2.backup`; JSON export/import in the header menu
+  - Storage: versioned envelope `{"schema":3,"permits":[...]}`; photos/signature images (data URLs ≥ 1 KB) are kept out of it as `ptwimg:<sha256>` in [lib/data/storage/image_store.dart](lib/data/storage/image_store.dart) (IndexedDB on web, own prefs keys elsewhere) and put back on load, so models/UI/PDF/`#CODE` see full permits; a full browser store raises `PermitStoreFull` ("Not saved") and the screen reverts; unreadable data is preserved in `ptw.v2.corrupt` (never re-seeded silently); reset/import keep `ptw.v2.backup`; JSON export/import in the header menu
 - **Existing Tests:**
   - [test/ptw_engine_test.dart](test/ptw_engine_test.dart)
   - [test/pdf_generation_test.dart](test/pdf_generation_test.dart)

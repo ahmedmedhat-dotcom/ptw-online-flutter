@@ -1,10 +1,12 @@
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/logging/error_log.dart';
 import '../models/permit_models.dart';
 import '../seed/sample_permits.dart';
+import '../storage/image_store.dart';
 import 'permit_repository.dart';
 
 /// Local device persistence matching the prototype's storage keys
@@ -13,7 +15,23 @@ import 'permit_repository.dart';
 /// Permits are stored in a versioned envelope `{"schema": N, "permits": [...]}`.
 /// The legacy bare-list format is migrated on read. Data that cannot be read
 /// is copied to [keyCorrupt] and never overwritten silently.
+///
+/// Photos and signature images are kept out of that JSON: each large
+/// `data:image/...` string is stored once in an [ImageStore] (IndexedDB on the
+/// web) and the JSON holds `ptwimg:<sha256>` instead. Loading puts the images
+/// back, so the rest of the app always sees complete permits.
 class LocalPermitRepository implements PermitRepository {
+  LocalPermitRepository({ImageStore? images})
+      : _images = images ?? createImageStore();
+
+  final ImageStore _images;
+
+  static const String imageRefPrefix = 'ptwimg:';
+  static final RegExp _imageRef = RegExp(r'ptwimg:([0-9a-f]{64})');
+
+  /// Smaller data URLs stay inline (not worth a separate record).
+  static const int _minExternalChars = 1024;
+
   static const String keyPermits = 'ptw.v2';
   static const String keyNames = 'ptw.names';
   static const String keySigns = 'ptw.signs';
@@ -45,7 +63,7 @@ class LocalPermitRepository implements PermitRepository {
     }
     storedChars = raw.length;
     try {
-      return _decodePermits(jsonDecode(raw));
+      return await _decodeWithImages(raw);
     } catch (e, st) {
       // Never overwrite an earlier preserved copy.
       final backupKey = prefs.containsKey(keyCorrupt)
@@ -81,6 +99,85 @@ class LocalPermitRepository implements PermitRepository {
     }).toList();
   }
 
+  /// Replaces each large data-URL string in [node] with an image reference,
+  /// collecting the images in [out].
+  static Object? _externalize(Object? node, Map<String, String> out) {
+    if (node is String) {
+      if (node.length >= _minExternalChars && node.startsWith('data:image/')) {
+        final key = sha256.convert(utf8.encode(node)).toString();
+        out[key] = node;
+        return '$imageRefPrefix$key';
+      }
+      return node;
+    }
+    if (node is Map) {
+      return <String, Object?>{
+        for (final e in node.entries)
+          e.key.toString(): _externalize(e.value, out),
+      };
+    }
+    if (node is List) return [for (final v in node) _externalize(v, out)];
+    return node;
+  }
+
+  static Object? _inline(Object? node, Map<String, String> images) {
+    if (node is String) {
+      if (node.startsWith(imageRefPrefix)) {
+        return images[node.substring(imageRefPrefix.length)] ?? node;
+      }
+      return node;
+    }
+    if (node is Map) {
+      return <String, Object?>{
+        for (final e in node.entries)
+          e.key.toString(): _inline(e.value, images),
+      };
+    }
+    if (node is List) return [for (final v in node) _inline(v, images)];
+    return node;
+  }
+
+  static Set<String> _refsIn(String raw) =>
+      {for (final m in _imageRef.allMatches(raw)) m.group(1)!};
+
+  /// Decodes stored permits and puts their images back. A missing image is
+  /// logged and left as its reference (shown as no picture), never fatal.
+  Future<List<Permit>> _decodeWithImages(String raw) async {
+    Object? tree = jsonDecode(raw);
+    final refs = _refsIn(raw);
+    if (refs.isNotEmpty) {
+      var images = const <String, String>{};
+      try {
+        images = await _images.getAll(refs);
+      } catch (e, st) {
+        ErrorLog.record('storage.loadImages', e, st);
+      }
+      if (images.length < refs.length) {
+        ErrorLog.record(
+          'storage.missingImages',
+          StateError(
+              '${refs.length - images.length} of ${refs.length} images missing'),
+          StackTrace.current,
+        );
+      }
+      tree = _inline(tree, images);
+    }
+    return _decodePermits(tree);
+  }
+
+  /// Deletes stored images that no permit copy (current, backup, preserved
+  /// corrupt data) refers to any more.
+  Future<void> _collectImageGarbage(SharedPreferences prefs) async {
+    final keep = <String>{};
+    for (final key in prefs.getKeys()) {
+      if (key == keyPermits || key == keyBackup || key.startsWith(keyCorrupt)) {
+        final v = prefs.getString(key);
+        if (v != null) keep.addAll(_refsIn(v));
+      }
+    }
+    await _images.deleteExcept(keep);
+  }
+
   static String _encodePermits(List<Permit> permits) => jsonEncode({
         'schema': schemaVersion,
         'permits': permits.map((p) => p.toJson()).toList(),
@@ -89,7 +186,19 @@ class LocalPermitRepository implements PermitRepository {
   @override
   Future<void> savePermits(List<Permit> permits) async {
     final prefs = await _prefs;
-    final encoded = _encodePermits(permits);
+    final inline = _encodePermits(permits);
+    final images = <String, String>{};
+    var encoded = jsonEncode(_externalize(jsonDecode(inline), images));
+    if (images.isNotEmpty) {
+      try {
+        await _images.putAll(images);
+      } catch (e, st) {
+        // Image store unavailable (e.g. private browsing): keep them inline.
+        ErrorLog.record('storage.saveImages', e, st);
+        encoded = inline;
+        images.clear();
+      }
+    }
     final bool ok;
     try {
       ok = await prefs.setString(keyPermits, encoded);
@@ -100,6 +209,11 @@ class LocalPermitRepository implements PermitRepository {
     }
     if (!ok) throw PermitStoreFull(encoded.length, null);
     storedChars = encoded.length;
+    try {
+      await _collectImageGarbage(prefs);
+    } catch (e, st) {
+      ErrorLog.record('storage.imageCleanup', e, st);
+    }
   }
 
   @override
@@ -178,9 +292,10 @@ class LocalPermitRepository implements PermitRepository {
   Future<String> exportBackup() async {
     final prefs = await _prefs;
     final raw = prefs.getString(keyPermits);
+    // The backup file always carries the images themselves.
     final permits = (raw == null || raw.isEmpty)
         ? <Permit>[]
-        : _decodePermits(jsonDecode(raw));
+        : await _decodeWithImages(raw);
     return const JsonEncoder.withIndent(' ').convert({
       'format': backupFormat,
       'schema': schemaVersion,
