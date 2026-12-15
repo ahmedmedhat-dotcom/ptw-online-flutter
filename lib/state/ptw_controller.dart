@@ -331,8 +331,7 @@ class PtwController extends StateNotifier<PtwState> {
       state = state.copyWith(outbox: queued);
       _overlayQueued();
       _syncTimer?.cancel();
-      _syncTimer =
-          Timer.periodic(const Duration(seconds: 45), (_) => syncOutbox());
+      _syncTimer = Timer.periodic(const Duration(seconds: 45), (_) => _tick());
       unawaited(syncOutbox());
     }
   }
@@ -476,6 +475,47 @@ class PtwController extends StateNotifier<PtwState> {
       ];
     }
     return SignatureRegistry.findByCode(state.permits, code);
+  }
+
+  bool _pulling = false;
+
+  /// Every 45 s: send queued offline changes, then show what others changed.
+  Future<void> _tick() async {
+    await syncOutbox();
+    await pullChanges();
+  }
+
+  /// Fetches only the permits changed on the server since the last look
+  /// (photos already on this device are not downloaded again). Skipped while
+  /// a save is in flight; a failure (offline) is retried on the next tick.
+  Future<void> pullChanges() async {
+    final remote = _remote;
+    if (remote == null || state.account == null || _syncing || _pulling) {
+      return;
+    }
+    _pulling = true;
+    try {
+      final before = state.permits;
+      final changes = await remote.fetchChanges();
+      if (changes == null) {
+        await refreshFromServer();
+        return;
+      }
+      // A local save changed the list meanwhile: its result is newer; the
+      // next tick fetches again from the same cursor.
+      if (!identical(state.permits, before)) return;
+      remote.acceptChanges(changes.fresh, changes.cursor);
+      if (changes.fresh.isNotEmpty) {
+        _mergeLocal([for (final r in changes.fresh) r.permit]);
+        _overlayQueued();
+      }
+    } on BackendRejected catch (e) {
+      if (e.status != 0) ErrorLog.record('remote.refresh', e);
+    } catch (e, st) {
+      ErrorLog.record('remote.refresh', e, st);
+    } finally {
+      _pulling = false;
+    }
   }
 
   /// Reloads permits from the server (remote mode).

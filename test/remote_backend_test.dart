@@ -2,15 +2,19 @@
 // gating, roles from the account, commits with versions, conflict handling,
 // ENR link tokens kept in memory only, and JSON round-trip of server records.
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:alstom_ptw_online/core/config/ptw_config.dart';
 import 'package:alstom_ptw_online/data/models/permit_models.dart';
 import 'package:alstom_ptw_online/data/remote/ptw_backend.dart';
+import 'package:alstom_ptw_online/data/repositories/local_permit_repository.dart';
 import 'package:alstom_ptw_online/data/repositories/remote_permit_repository.dart';
+import 'package:alstom_ptw_online/data/storage/image_store.dart';
 import 'package:alstom_ptw_online/data/seed/sample_permits.dart';
 import 'package:alstom_ptw_online/domain/access_policy.dart';
 import 'package:alstom_ptw_online/main.dart' show userFacingMessage;
 import 'package:alstom_ptw_online/state/ptw_controller.dart';
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -21,9 +25,23 @@ class FakeBackend implements PtwBackend {
 
   BackendAccount? account;
   bool signedIn = false;
-  final Map<String, RemotePermit> server = {
-    for (final p in buildSamplePermits()) p.id: RemotePermit(p, 1),
+  /// Server clock for updated_at.
+  DateTime now = DateTime.utc(2026, 12, 15, 8);
+  late final Map<String, RemotePermit> server = {
+    for (final p in buildSamplePermits()) p.id: RemotePermit(p, 1, updatedAt: now),
   };
+  final changeFetches = <DateTime>[];
+  BackendRejected? changeError;
+
+  @override
+  Future<List<RemotePermit>> fetchPermitsChangedSince(DateTime since) async {
+    changeFetches.add(since);
+    if (changeError != null) throw changeError!;
+    return [
+      for (final r in server.values)
+        if (!r.updatedAt!.isBefore(since)) r,
+    ];
+  }
   final commits = <List<(Permit, int?)>>[];
   int fetches = 0;
   BackendRejected? nextCommitError;
@@ -59,6 +77,22 @@ class FakeBackend implements PtwBackend {
     return server.values.toList();
   }
 
+  /// Server image table: project -> hash -> data URL.
+  final Map<String, Map<String, String>> images = {};
+  final uploadedImages = <String>[];
+  final imageFetches = <Set<String>>[];
+
+  @override
+  Future<Map<String, String>> fetchImages(
+      String project, Set<String> hashes) async {
+    imageFetches.add(hashes);
+    final have = images[project] ?? const {};
+    return {
+      for (final h in hashes)
+        if (have[h] != null) h: have[h]!,
+    };
+  }
+
   @override
   Future<List<RemotePermit>> commit({
     required ProjectCode project,
@@ -78,7 +112,19 @@ class FakeBackend implements PtwBackend {
       if (cur != null && v != cur.version) throw const BackendRejected(409, 'conflict');
       // The server strips link tokens and numbers new permits on issue.
       final f = Map<String, dynamic>.from(p.fields)..remove('stage1Token')..remove('stage2Token');
-      final stored = RemotePermit(p.copyWith(fields: f), (cur?.version ?? 0) + 1);
+      // Like ptw-commit: big images go to the image table, the permit keeps refs.
+      final sent = <String, String>{};
+      final tree = LocalPermitRepository.externalizeImages(p.copyWith(fields: f).toJson(), sent)
+          as Map<String, dynamic>;
+      final proj = tree['project'] as String;
+      for (final h in LocalPermitRepository.imageRefsIn(jsonEncode(tree))) {
+        if (!sent.containsKey(h) && !(images[proj]?.containsKey(h) ?? false)) {
+          throw const BackendRejected(409, 'a photo or signature is missing on the server');
+        }
+      }
+      (images[proj] ??= {}).addAll(sent);
+      uploadedImages.addAll(sent.keys);
+      final stored = RemotePermit(Permit.fromJson(tree), (cur?.version ?? 0) + 1, updatedAt: now);
       server[p.id] = stored;
       out.add(stored);
     }
@@ -137,12 +183,13 @@ BackendAccount _account(Map<ProjectCode, Set<PtwRole>> roles) => BackendAccount(
 Future<(PtwController, FakeBackend)> _remote({
   bool signedIn = true,
   Map<ProjectCode, Set<PtwRole>>? roles,
+  ImageStore? images,
 }) async {
   SharedPreferences.setMockInitialValues({});
   final backend = FakeBackend(
     account: _account(roles ?? {ProjectCode.cl1: {PtwRole.ehs, PtwRole.pic}}),
   )..signedIn = signedIn;
-  final c = PtwController(RemotePermitRepository(backend));
+  final c = PtwController(RemotePermitRepository(backend, images: images ?? MemoryImageStore()));
   await c.init();
   return (c, backend);
 }
@@ -357,6 +404,92 @@ void main() {
           reason: 'screen shows the server copy again');
       await c.dismissRefusedSync();
       expect(c.state.outbox, isEmpty);
+    });
+  });
+
+  group('photos stored once on the server', () {
+    final photo = 'data:image/jpeg;base64,${'P' * 4000}';
+    final photo2 = 'data:image/jpeg;base64,${'Q' * 4000}';
+    final hash = sha256.convert(utf8.encode(photo)).toString();
+
+    test('downloaded once, kept on the device, never re-uploaded', () async {
+      SharedPreferences.setMockInitialValues({});
+      final cache = MemoryImageStore();
+      final (c, backend) = await _remote(images: cache);
+      // Another user's permit with a photo (as the server stores it).
+      final ehsPermit = c.state.permits.firstWhere((p) => p.status == 'ehs');
+      backend.images['CL1'] = {hash: photo};
+      backend.server[ehsPermit.id] = RemotePermit(
+        ehsPermit.copyWith(fields: {...ehsPermit.fields, 'photo': 'ptwimg:$hash'}),
+        2,
+        updatedAt: backend.now,
+      );
+
+      await c.refreshFromServer();
+      Permit shown() => c.state.permits.firstWhere((p) => p.id == ehsPermit.id);
+      expect(shown().fields['photo'], photo, reason: 'app sees the picture');
+      expect(backend.imageFetches, [{hash}]);
+      expect(cache.items[hash], photo, reason: 'kept on the device');
+
+      await c.refreshFromServer();
+      expect(backend.imageFetches, hasLength(1), reason: 'not downloaded again');
+
+      c.setRole(PtwRole.ehs);
+      await c.approve(permit: shown(), sign: _sign);
+      final (sent, _) = backend.commits.last.single;
+      expect(sent.fields['photo'], 'ptwimg:$hash', reason: 'server has it: reference only');
+      expect(backend.uploadedImages, isEmpty);
+      expect(shown().fields['photo'], photo);
+    });
+
+    test('a new photo is uploaded once, then sent as a reference', () async {
+      final (c, backend) = await _remote();
+      c.setRole(PtwRole.ehs);
+      final p = c.state.permits.firstWhere((p) => p.status == 'ehs');
+      final repo = RemotePermitRepository(backend, images: MemoryImageStore());
+      await repo.loadPermits();
+      final withPhoto = p.copyWith(fields: {...p.fields, 'photo2': photo2});
+      final saved = await repo.commit([withPhoto], project: ProjectCode.cl1, role: PtwRole.ehs);
+      expect(backend.uploadedImages, hasLength(1));
+      expect(saved.single.fields['photo2'], photo2);
+      await repo.commit([saved.single], project: ProjectCode.cl1, role: PtwRole.ehs);
+      expect(backend.uploadedImages, hasLength(1), reason: 'second save sends the reference');
+      final (sent, _) = backend.commits.last.single;
+      expect(sent.fields['photo2'], startsWith('ptwimg:'));
+    });
+  });
+
+  group('automatic refresh', () {
+    test('fetches only changes since the last look, and shows them', () async {
+      final (c, backend) = await _remote();
+      final p = c.state.permits.firstWhere((p) => p.status == 'ehs');
+      final fullLoads = backend.fetches;
+
+      await c.pullChanges();
+      expect(backend.fetches, fullLoads, reason: 'no full reload');
+      expect(backend.changeFetches.single,
+          backend.now.subtract(RemotePermitRepository.refreshOverlap));
+
+      // Someone else moves the permit on.
+      backend.now = backend.now.add(const Duration(minutes: 5));
+      backend.server[p.id] = RemotePermit(p.copyWith(status: 'pm'), 2, updatedAt: backend.now);
+      await c.pullChanges();
+      expect(c.state.permits.firstWhere((x) => x.id == p.id).status, 'pm');
+      await c.pullChanges();
+      expect(backend.changeFetches.last,
+          backend.now.subtract(RemotePermitRepository.refreshOverlap),
+          reason: 'cursor moved to the newest change');
+
+      expect(backend.fetches, fullLoads, reason: 'still no full reload');
+    });
+
+    test('offline refresh fails quietly and keeps the data', () async {
+      final (c, backend) = await _remote();
+      final before = c.state.permits;
+      backend.changeError = const BackendRejected(0, 'No connection to the PTW server.');
+      await c.pullChanges();
+      expect(c.state.permits, same(before));
+      expect(c.state.storageError, isNull);
     });
   });
 

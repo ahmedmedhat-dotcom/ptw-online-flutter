@@ -16,7 +16,11 @@ abstract interface class ImageStore {
   Future<void> deleteExcept(Set<String> keep);
 }
 
-ImageStore createImageStore() => platform.createPlatformImageStore();
+ImageStore createImageStore() => platform.createPlatformImageStore(false);
+
+/// Device cache of images downloaded from the PTW server (kept apart from the
+/// local-demo store, whose clean-up only knows local permits).
+ImageStore createServerImageCache() => platform.createPlatformImageStore(true);
 
 /// In-memory store for tests.
 class MemoryImageStore implements ImageStore {

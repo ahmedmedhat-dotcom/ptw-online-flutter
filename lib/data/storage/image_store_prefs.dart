@@ -4,10 +4,13 @@ import 'image_store.dart';
 
 /// Android / iOS / desktop: SharedPreferences has no 5 MB site limit there,
 /// so each image is simply its own key.
-ImageStore createPlatformImageStore() => PrefsImageStore();
+ImageStore createPlatformImageStore(bool serverCache) =>
+    PrefsImageStore(serverCache ? 'ptw.simg.' : 'ptw.img.');
 
 class PrefsImageStore implements ImageStore {
-  static const prefix = 'ptw.img.';
+  PrefsImageStore([this.prefix = 'ptw.img.']);
+
+  final String prefix;
 
   Future<SharedPreferences> get _prefs => SharedPreferences.getInstance();
 

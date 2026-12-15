@@ -69,5 +69,19 @@ export function pgliteDb(pg, tokens) {
                 from public.signature_codes c join public.permits p on p.id = c.permit_id
                 where c.code = $1 limit 20`, [code]);
     },
+    async imageHashes(project, hashes) {
+      const rows = await service('select hash from public.permit_images where project = $1 and hash = any($2::text[])', [project, hashes]);
+      return new Set(rows.map((r) => r.hash));
+    },
+    async images(project, hashes) {
+      const rows = await service('select hash, data from public.permit_images where project = $1 and hash = any($2::text[])', [project, hashes]);
+      return Object.fromEntries(rows.map((r) => [r.hash, r.data]));
+    },
+    async putImages(rows) {
+      for (const r of rows) {
+        await service(`insert into public.permit_images (project, hash, data, created_by) values ($1, $2, $3, $4)
+                       on conflict (project, hash) do nothing`, [r.project, r.hash, r.data, r.created_by]);
+      }
+    },
   };
 }

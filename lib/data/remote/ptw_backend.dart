@@ -3,9 +3,12 @@ import '../models/permit_models.dart';
 
 /// A permit as stored on the server, with its optimistic-lock version.
 class RemotePermit {
-  const RemotePermit(this.permit, this.version);
+  const RemotePermit(this.permit, this.version, {this.updatedAt});
   final Permit permit;
   final int version;
+
+  /// Server time of the last change (cursor for refreshes).
+  final DateTime? updatedAt;
 }
 
 /// The signed-in account: name and company come from the admin-managed
@@ -95,6 +98,13 @@ abstract interface class PtwBackend {
 
   /// All permits the account may read (RLS limits this to its projects).
   Future<List<RemotePermit>> fetchPermits();
+
+  /// Permits changed at or after [since] (server time).
+  Future<List<RemotePermit>> fetchPermitsChangedSince(DateTime since);
+
+  /// Photos / signature drawings of [project] by SHA-256 (permits hold
+  /// `ptwimg:<hash>`). Hashes the account may not read are left out.
+  Future<Map<String, String>> fetchImages(String project, Set<String> hashes);
 
   Future<List<RemotePermit>> commit({
     required ProjectCode project,

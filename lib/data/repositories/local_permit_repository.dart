@@ -101,7 +101,7 @@ class LocalPermitRepository implements PermitRepository {
 
   /// Replaces each large data-URL string in [node] with an image reference,
   /// collecting the images in [out].
-  static Object? _externalize(Object? node, Map<String, String> out) {
+  static Object? externalizeImages(Object? node, Map<String, String> out) {
     if (node is String) {
       if (node.length >= _minExternalChars && node.startsWith('data:image/')) {
         final key = sha256.convert(utf8.encode(node)).toString();
@@ -113,14 +113,15 @@ class LocalPermitRepository implements PermitRepository {
     if (node is Map) {
       return <String, Object?>{
         for (final e in node.entries)
-          e.key.toString(): _externalize(e.value, out),
+          e.key.toString(): externalizeImages(e.value, out),
       };
     }
-    if (node is List) return [for (final v in node) _externalize(v, out)];
+    if (node is List) return [for (final v in node) externalizeImages(v, out)];
     return node;
   }
 
-  static Object? _inline(Object? node, Map<String, String> images) {
+  /// Puts the images back in place of their references (unknown ones stay).
+  static Object? inlineImages(Object? node, Map<String, String> images) {
     if (node is String) {
       if (node.startsWith(imageRefPrefix)) {
         return images[node.substring(imageRefPrefix.length)] ?? node;
@@ -130,21 +131,22 @@ class LocalPermitRepository implements PermitRepository {
     if (node is Map) {
       return <String, Object?>{
         for (final e in node.entries)
-          e.key.toString(): _inline(e.value, images),
+          e.key.toString(): inlineImages(e.value, images),
       };
     }
-    if (node is List) return [for (final v in node) _inline(v, images)];
+    if (node is List) return [for (final v in node) inlineImages(v, images)];
     return node;
   }
 
-  static Set<String> _refsIn(String raw) =>
+  /// Image hashes referenced in a JSON text.
+  static Set<String> imageRefsIn(String raw) =>
       {for (final m in _imageRef.allMatches(raw)) m.group(1)!};
 
   /// Decodes stored permits and puts their images back. A missing image is
   /// logged and left as its reference (shown as no picture), never fatal.
   Future<List<Permit>> _decodeWithImages(String raw) async {
     Object? tree = jsonDecode(raw);
-    final refs = _refsIn(raw);
+    final refs = imageRefsIn(raw);
     if (refs.isNotEmpty) {
       var images = const <String, String>{};
       try {
@@ -160,7 +162,7 @@ class LocalPermitRepository implements PermitRepository {
           StackTrace.current,
         );
       }
-      tree = _inline(tree, images);
+      tree = inlineImages(tree, images);
     }
     return _decodePermits(tree);
   }
@@ -172,7 +174,7 @@ class LocalPermitRepository implements PermitRepository {
     for (final key in prefs.getKeys()) {
       if (key == keyPermits || key == keyBackup || key.startsWith(keyCorrupt)) {
         final v = prefs.getString(key);
-        if (v != null) keep.addAll(_refsIn(v));
+        if (v != null) keep.addAll(imageRefsIn(v));
       }
     }
     await _images.deleteExcept(keep);
@@ -188,7 +190,7 @@ class LocalPermitRepository implements PermitRepository {
     final prefs = await _prefs;
     final inline = _encodePermits(permits);
     final images = <String, String>{};
-    var encoded = jsonEncode(_externalize(jsonDecode(inline), images));
+    var encoded = jsonEncode(externalizeImages(jsonDecode(inline), images));
     if (images.isNotEmpty) {
       try {
         await _images.putAll(images);

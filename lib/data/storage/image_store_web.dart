@@ -5,19 +5,23 @@ import 'package:web/web.dart' as web;
 
 import 'image_store.dart';
 
-ImageStore createPlatformImageStore() => IndexedDbImageStore();
+ImageStore createPlatformImageStore(bool serverCache) =>
+    IndexedDbImageStore(serverCache ? 'ptw-server-images' : 'ptw-images');
 
-/// Web: IndexedDB database `ptw-images`, object store `images`
+/// Web: IndexedDB database [_dbName] (`ptw-images` on-device permits,
+/// `ptw-server-images` cache of server images), object store `images`
 /// (key = SHA-256 hex, value = data URL string).
 class IndexedDbImageStore implements ImageStore {
-  static const _dbName = 'ptw-images';
+  IndexedDbImageStore([this._dbName = 'ptw-images']);
+
+  final String _dbName;
   static const _store = 'images';
 
   Future<web.IDBDatabase>? _db;
 
   Future<web.IDBDatabase> get _open => _db ??= _openDb();
 
-  static Future<web.IDBDatabase> _openDb() {
+  Future<web.IDBDatabase> _openDb() {
     final done = Completer<web.IDBDatabase>();
     final req = web.window.indexedDB.open(_dbName, 1);
     req.onupgradeneeded = ((web.Event _) {

@@ -43,6 +43,19 @@ export interface Db {
   rateLimit(bucket: string, limit: number, windowSeconds: number): Promise<boolean>;
   apply(batch: Batch): Promise<Record<string, number>>;
   codes(code: string): Promise<Json[]>;
+  /** Which of [hashes] are stored for [project]. */
+  imageHashes(project: string, hashes: string[]): Promise<Set<string>>;
+  /** The stored data URLs for [hashes] in [project]. */
+  images(project: string, hashes: string[]): Promise<Record<string, string>>;
+  /** Stores images (existing project+hash rows are kept). */
+  putImages(rows: ImageRow[]): Promise<void>;
+}
+
+export interface ImageRow {
+  project: string;
+  hash: string;
+  data: string;
+  created_by: string | null;
 }
 
 export interface Batch {
@@ -74,6 +87,61 @@ export class HttpError extends Error {
 }
 
 const ok = (body: Json): Res => ({ status: 200, body });
+
+// ------------------------------------------------------------- images
+// Large data URLs (photos, signature drawings) are stored once in
+// permit_images and the permit holds `ptwimg:<sha256>`, the same reference the
+// app uses for its own on-device store.
+export const IMAGE_REF = 'ptwimg:';
+const MIN_IMAGE_CHARS = 1024;
+const IMAGE_REF_RE = /^ptwimg:[0-9a-f]{64}$/;
+
+/** Replaces large data-URL strings in [node] with references. New images go
+ *  to [found]; references already in [node] go to [refs]. */
+export async function externalizeImages(node: Json, found: Map<string, string>, refs: Set<string>): Promise<Json> {
+  if (typeof node === 'string') {
+    if (node.length >= MIN_IMAGE_CHARS && node.startsWith('data:image/')) {
+      const hash = await sha256Hex(node);
+      found.set(hash, node);
+      return IMAGE_REF + hash;
+    }
+    if (node.startsWith(IMAGE_REF)) {
+      if (!IMAGE_REF_RE.test(node)) throw new HttpError(400, 'malformed image reference');
+      refs.add(node.slice(IMAGE_REF.length));
+    }
+    return node;
+  }
+  if (Array.isArray(node)) {
+    const out = [];
+    for (const v of node) out.push(await externalizeImages(v, found, refs));
+    return out;
+  }
+  if (node && typeof node === 'object') {
+    const out: Record<string, Json> = {};
+    for (const [k, v] of Object.entries(node)) out[k] = await externalizeImages(v, found, refs);
+    return out;
+  }
+  return node;
+}
+
+function inlineImages(node: Json, images: Record<string, string>): Json {
+  if (typeof node === 'string') {
+    return node.startsWith(IMAGE_REF) ? (images[node.slice(IMAGE_REF.length)] ?? node) : node;
+  }
+  if (Array.isArray(node)) return node.map((v) => inlineImages(v, images));
+  if (node && typeof node === 'object') {
+    return Object.fromEntries(Object.entries(node).map(([k, v]) => [k, inlineImages(v, images)]));
+  }
+  return node;
+}
+
+/** Puts back the images of [node] (for viewers without table access). */
+async function withImages(db: Db, project: string, node: Json): Promise<Json> {
+  const refs = new Set<string>();
+  await externalizeImages(node, new Map(), refs);
+  if (refs.size === 0) return node;
+  return inlineImages(node, await db.images(project, [...refs]));
+}
 const str = (v: Json) => (v == null ? '' : String(v));
 const clean = (v: Json, max: number) => str(v).replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max);
 
@@ -170,10 +238,12 @@ async function save(db: Db, userId: string, actor: Actor, project: string, items
   const existing = new Map((await db.permits(ids)).map((r) => [r.id, r]));
   const secret = await db.codeSecret();
   const batch: Batch = { permits: [], codes: [], links: [], used: [], audit: [] };
+  const newImages = new Map<string, string>();
+  const refs = new Set<string>();
 
   for (const item of items) {
     if (!item?.permit || typeof item.permit !== 'object') throw new HttpError(400, 'malformed permit');
-    const next = stripServerFields(item.permit as PermitJson);
+    const next = await externalizeImages(stripServerFields(item.permit as PermitJson), newImages, refs) as PermitJson;
     if (next.project !== project) throw new HttpError(400, 'permit belongs to another project');
     const row = existing.get(next.id) ?? null;
     if (row && row.project !== project) throw new HttpError(403, 'permit belongs to another project');
@@ -230,6 +300,16 @@ async function save(db: Db, userId: string, actor: Actor, project: string, items
       permit_id: data.id, old_status: old?.status ?? null, new_status: data.status,
       detail: { number: data.number ?? null, signatures: (check.newSignatures ?? []).map((s) => s.path) },
     });
+  }
+
+  // A reference must point at an image this project already has.
+  const known = [...refs].filter((h) => !newImages.has(h));
+  if (known.length) {
+    const have = await db.imageHashes(project, known);
+    if (known.some((h) => !have.has(h))) throw new HttpError(409, 'a photo or signature is missing on the server; reload and try again');
+  }
+  if (newImages.size) {
+    await db.putImages([...newImages].map(([hash, data]) => ({ project, hash, data, created_by: userId })));
   }
 
   const versions = await db.apply(batch);
@@ -318,7 +398,7 @@ export function handleEnrLink(db: Db, req: Req, now = Date.now()): Promise<Res> 
       const u = new URL(req.url);
       const stage = Number(u.searchParams.get('stage'));
       const { row, state } = await resolveLink(db, str(u.searchParams.get('no')), stage, str(u.searchParams.get('token')), now);
-      return ok({ state, stage, enr: publicView(row.data) });
+      return ok({ state, stage, enr: await withImages(db, row.project, publicView(row.data)) });
     }
     if (req.method !== 'POST') throw new HttpError(405, 'GET or POST');
     await limit(db, `enr-post:${ip}`, 20, 600);
@@ -386,16 +466,22 @@ export function handleEnrLink(db: Db, req: Req, now = Date.now()): Promise<Res> 
     batch.codes.push({
       code, permit_id: data.id, act: path, signer_name: name, signer_role: 'ENR', signed_at_ms: now, user_id: null,
     });
+    const view = await withImages(db, row.project, publicView(data));
+    const drawn = new Map<string, string>();
+    const stored = await externalizeImages(data, drawn, new Set()) as PermitJson;
+    if (drawn.size) {
+      await db.putImages([...drawn].map(([hash, d]) => ({ project: row.project, hash, data: d, created_by: null })));
+    }
     batch.permits.push({
       id: row.id, project: row.project, type: row.type, status: data.status, number: row.number,
-      tap_id: data.tapId ?? null, data, expected_version: row.version, user_id: null,
+      tap_id: data.tapId ?? null, data: stored, expected_version: row.version, user_id: null,
     });
     batch.audit.push({
       user_id: null, actor_name: name, actor_role: 'ENR', action: `enr-link-${stage}:${b.action ?? b.decision}`,
       permit_id: row.id, old_status: row.status, new_status: data.status, detail: { ip },
     });
     await db.apply(batch);
-    return ok({ state: 'completed', code, enr: publicView(data) });
+    return ok({ state: 'completed', code, enr: view });
   });
 }
 

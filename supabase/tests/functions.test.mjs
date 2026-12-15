@@ -13,7 +13,8 @@ const USERS = {
   pmp: ['00000000-0000-4000-8000-000000000005', 'Sample Partner PM', 'RME', [['CL1', 'PMP']]],
   other: ['00000000-0000-4000-8000-000000000006', 'Sample CP User', 'CP', [['CL2', 'REQ']]],
 };
-const SIGNATURE = 'data:image/png;base64,iVBORw0KGgo' + 'A'.repeat(300);
+// Over 1 KB, so it is stored in permit_images like a real drawing.
+const SIGNATURE = 'data:image/png;base64,iVBORw0KGgo' + 'A'.repeat(1500);
 
 let db;
 const store = {}; // id -> { permit, version } as the app would hold it
@@ -177,7 +178,11 @@ test('TAP + two-stage external ENR, then issue', async () => {
   const endorseCode = r.body.code;
   r = await link('POST', { no, stage: 1, token: t1, action: 'endorse', name: 'Sample Resident Engineer', signature: SIGNATURE });
   assert.equal(r.status, 409, 'Link #1 is single use');
-  assert.equal((await link('GET', { no, stage: 1, token: t1 })).body.state, 'completed');
+  const done = await link('GET', { no, stage: 1, token: t1 });
+  assert.equal(done.body.state, 'completed');
+  assert.equal(done.body.enr.endorse.sig, SIGNATURE, 'portal sees the drawing, not a reference');
+  const row = (await db.permits([enr.id]))[0].data;
+  assert.match(row.endorse.sig, /^ptwimg:[0-9a-f]{64}$/, 'stored outside the permit');
 
   // PM re-issues Link #2: the first one stops working.
   const l2a = (await handleCommit(db, req('pmp', { project: 'CL1', role: 'PMP', op: 'enr-link', permitId: enr.id, stage: 2 }))).body.token;
@@ -232,4 +237,39 @@ test('public endpoints are rate limited per IP', async () => {
   assert.equal(last.status, 429);
   const elsewhere = await handleVerify(db, { method: 'GET', url: 'https://x/verify-code?code=ABCDEF12', header: () => '10.9.9.8' });
   assert.equal(elsewhere.status, 200);
+});
+
+test('photos and drawings are stored once, outside the permit', async () => {
+  const photo = 'data:image/jpeg;base64,' + 'B'.repeat(5000);
+  const drawing = 'data:image/png;base64,' + 'C'.repeat(3000);
+  const p = {
+    id: 'gwpimg0001', project: 'CL1', type: 'GWP', status: 'pic',
+    f: { company: 'ALSTOM', workFor: 'ALSTOM', desc: 'Sample photo test', photos: [photo] },
+    sig: { req: { ...sig('req', 40), img: drawing } }, bookins: [], renewals: [], log: [log('req', 40, 'Request submitted')],
+  };
+  let r = await save('req', [p]);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const stored = store[p.id].permit;
+  assert.match(stored.f.photos[0], /^ptwimg:[0-9a-f]{64}$/);
+  assert.match(stored.sig.req.img, /^ptwimg:[0-9a-f]{64}$/);
+  assert.ok(!JSON.stringify(stored).includes('BBBB'), 'no photo bytes in the permit row');
+  const hash = stored.f.photos[0].slice('ptwimg:'.length);
+  assert.deepEqual(await db.images('CL1', [hash]), { [hash]: photo });
+  assert.equal((await db.images('CL2', [hash]))[hash], undefined, 'images are per project');
+
+  // The PIC sends the references back (no re-upload); the server accepts them.
+  let n = cur(p.id);
+  n.status = 'ehs'; n.sig.pic = sig('pic', 41);
+  r = await save('pic', [n]);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+
+  // A reference to an image the project does not have is refused.
+  const ghost = { ...structuredClone(p), id: 'gwpimg0002', f: { ...p.f, photos: ['ptwimg:' + 'f'.repeat(64)] } };
+  r = await save('req', [ghost]);
+  assert.equal(r.status, 409);
+  assert.match(r.body.error, /missing on the server/);
+
+  n = cur(p.id);
+  n.f.photos = ['ptwimg:../../etc'];
+  assert.equal((await save('ehs', [n])).status, 400);
 });

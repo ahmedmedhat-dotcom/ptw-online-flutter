@@ -206,3 +206,17 @@ test('codes and audit rows are stored by the service batch', async () => {
     (await db.query(`select code from public.signature_codes where code = 'A1B2C3D4'`)).rows.length);
   assert.equal(hidden, 0);
 });
+
+test('images: members read their project only; clients cannot write', async () => {
+  const h = 'a'.repeat(64);
+  await db.query(`insert into public.permit_images (project, hash, data) values ('CL1', $1, 'data:image/png;base64,AAAA')`, [h]);
+  const read = async (uid) => as('authenticated', uid, async () =>
+    (await db.query('select hash from public.permit_images')).rows.map((r) => r.hash));
+  assert.deepEqual(await read(U.alice), [h]);
+  assert.deepEqual(await read(U.carol), [], 'CL2 member sees no CL1 images');
+  await assert.rejects(as('authenticated', U.alice, () =>
+    db.query(`insert into public.permit_images (project, hash, data) values ('CL1', $1, 'data:image/png;base64,BB')`, ['b'.repeat(64)])),
+    /permission denied/);
+  await assert.rejects(as('anon', null, () => db.query('select hash from public.permit_images')), /permission denied/);
+  await db.query('delete from public.permit_images where hash = $1', [h]);
+});

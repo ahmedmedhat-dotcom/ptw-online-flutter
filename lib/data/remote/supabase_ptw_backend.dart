@@ -107,16 +107,54 @@ class SupabasePtwBackend implements PtwBackend {
     for (var from = 0;; from += _pageSize) {
       final rows = await _client
           .from('permits')
-          .select('version, data')
+          .select('version, data, updated_at')
           .order('created_at')
+          .order('id')
           .range(from, from + _pageSize - 1);
-      for (final r in rows) {
-        out.add(RemotePermit(
-          Permit.fromJson(Map<String, dynamic>.from(r['data'] as Map)),
-          (r['version'] as num).toInt(),
-        ));
-      }
+      out.addAll(rows.map(_row));
       if (rows.length < _pageSize) break;
+    }
+    return out;
+  }
+
+  RemotePermit _row(Map<String, dynamic> r) => RemotePermit(
+        Permit.fromJson(Map<String, dynamic>.from(r['data'] as Map)),
+        (r['version'] as num).toInt(),
+        updatedAt: DateTime.tryParse('${r['updated_at']}'),
+      );
+
+  @override
+  Future<List<RemotePermit>> fetchPermitsChangedSince(DateTime since) async {
+    final out = <RemotePermit>[];
+    for (var from = 0;; from += _pageSize) {
+      final rows = await _client
+          .from('permits')
+          .select('version, data, updated_at')
+          .gte('updated_at', since.toUtc().toIso8601String())
+          .order('updated_at')
+          .order('id')
+          .range(from, from + _pageSize - 1);
+      out.addAll(rows.map(_row));
+      if (rows.length < _pageSize) break;
+    }
+    return out;
+  }
+
+  @override
+  Future<Map<String, String>> fetchImages(
+      String project, Set<String> hashes) async {
+    final out = <String, String>{};
+    final all = hashes.toList();
+    // Small batches: each image can be a few hundred KB.
+    for (var i = 0; i < all.length; i += 20) {
+      final rows = await _client
+          .from('permit_images')
+          .select('hash, data')
+          .eq('project', project)
+          .inFilter('hash', all.sublist(i, (i + 20).clamp(0, all.length)));
+      for (final r in rows) {
+        out[r['hash'] as String] = r['data'] as String;
+      }
     }
     return out;
   }

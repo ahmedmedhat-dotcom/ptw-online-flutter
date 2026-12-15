@@ -1,6 +1,6 @@
 // Db implementation for Supabase Edge Functions (service role; never sent to clients).
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import type { Batch, Db, LinkRow, PermitRow } from './handlers.ts';
+import type { Batch, Db, ImageRow, LinkRow, PermitRow } from './handlers.ts';
 
 export function supabaseDb(): Db {
   const sb = createClient(
@@ -70,6 +70,19 @@ export function supabaseDb(): Db {
         number: r.permits?.number ?? null, type: r.permits?.type ?? null, project: r.permits?.project ?? null,
         act: r.act, signer_name: r.signer_name, signer_role: r.signer_role, signed_at: r.signed_at,
       }));
+    },
+    async imageHashes(project, hashes) {
+      const rows = must(await sb.from('permit_images').select('hash')
+        .eq('project', project).in('hash', hashes)) as Array<{ hash: string }>;
+      return new Set((rows ?? []).map((r) => r.hash));
+    },
+    async images(project, hashes) {
+      const rows = must(await sb.from('permit_images').select('hash, data')
+        .eq('project', project).in('hash', hashes)) as Array<{ hash: string; data: string }>;
+      return Object.fromEntries((rows ?? []).map((r) => [r.hash, r.data]));
+    },
+    async putImages(rows: ImageRow[]) {
+      must(await sb.from('permit_images').upsert(rows, { onConflict: 'project,hash', ignoreDuplicates: true }));
     },
   };
 }
