@@ -252,6 +252,17 @@ create policy profiles_admin_write on public.profiles for all to authenticated
 create policy memberships_admin_write on public.memberships for all to authenticated
   using (public.is_admin()) with check (public.is_admin());
 
+-- Explicit Data API grants (the project does not grant new tables
+-- automatically). Reads are still filtered by the RLS policies above.
+grant usage on schema public to anon, authenticated, service_role;
+grant select on public.companies, public.projects, public.profiles, public.memberships,
+  public.permits, public.signature_codes, public.audit_log to authenticated;
+grant insert, update, delete on public.profiles, public.memberships to authenticated; -- admins only, via RLS
+grant all on all tables in schema public to service_role;
+grant all on all sequences in schema public to service_role;
+grant usage on schema private to service_role;
+grant all on all tables in schema private to service_role;
+
 -- Lock down private schema and privileged functions.
 revoke all on schema private from public, anon, authenticated;
 revoke all on all tables in schema private from public, anon, authenticated;

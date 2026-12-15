@@ -74,7 +74,7 @@ test('members read only their projects; anon reads nothing', async () => {
   assert.deepEqual(await ids('authenticated', U.alice), ['permitcl1a']);
   assert.deepEqual(await ids('authenticated', U.bob), ['permitcl1a']);
   assert.deepEqual(await ids('authenticated', U.carol), ['permitcl2a']);
-  assert.deepEqual(await ids('anon', null), []);
+  await assert.rejects(ids('anon', null), /permission denied/, 'anon has no table access at all');
 });
 
 test('deactivated user loses read access', async () => {
