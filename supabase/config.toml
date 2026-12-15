@@ -7,9 +7,9 @@ enable_signup = false
 site_url = "https://ahmedmedhat-dotcom.github.io/ptw-online-flutter/"
 additional_redirect_urls = ["http://localhost:8080"]
 jwt_expiry = 3600
+minimum_password_length = 12
 
 [auth.email]
-enable_signup = false
 enable_confirmations = true
 
 [functions.ptw-commit]
