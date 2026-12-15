@@ -359,7 +359,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                   ),
                 ),
                 child: Text(
-                  'Demo mode on this device · sample data only · saved locally on this device.',
+                  state.remote
+                      ? 'Connected to the PTW server · changes are saved for your projects and logged.'
+                      : 'Demo mode on this device · sample data only · saved locally on this device.',
                   style: tt.bodySmall,
                 ),
               ),

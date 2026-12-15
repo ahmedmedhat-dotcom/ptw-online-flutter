@@ -53,10 +53,12 @@ cd supabase && npm install && npm test && npm run typecheck
 cd supabase
 npx supabase login
 npx supabase link --project-ref <project-ref>
-npx supabase db push
-npx supabase functions deploy ptw-commit enr-link verify-code --use-api
-npx supabase secrets set ALLOWED_ORIGINS=https://ahmedmedhat-dotcom.github.io
+npx supabase db push --remote
+npx supabase functions deploy ptw-commit enr-link verify-code --use-api --remote
+npx supabase secrets set ALLOWED_ORIGINS=https://ahmedmedhat-dotcom.github.io --remote
+npx supabase config push --remote   # إعدادات Auth من config.toml
 ```
+في CLI v3 لازم `--remote`، من غيره بيحاول يوصل لنسخة محلية على Docker.
 
 ### 3. إعدادات Auth من الـ Dashboard
 - **Authentication → Sign In / Providers:** اقفل "Allow new users to sign up".
@@ -89,6 +91,11 @@ select id, 'CL1', 'PIC' from auth.users where email = 'user@example.com';
 ## Docker
 Docker **مش مطلوب** في أي خطوة من دول. الـ tests شغالة على PGlite، والرفع بيستخدم `--use-api`. Docker بيفيد بس لو عايز نسخة Supabase كاملة على جهازك (`supabase start`). ولو عايزه:
 نزّل Docker Desktop (Apple Silicon) من docker.com، أو OrbStack. التسطيب محتاج باسورد الماك والموافقة على شروط الترخيص، فلازم تعمله بنفسك.
+
+## الحالة (15/12/2026)
+- **اتعمل وجرّبناه على المشروع الحقيقي:** الـ migrations التلاتة، والدوال التلاتة، و`ALLOWED_ORIGINS`، وإعدادات Auth (التسجيل العام مقفول، والباسورد 12 حرف على الأقل). أول أدمن اتعمل بكل الـ roles على CL1.
+- **التجربة الكاملة على السيرفر:** sign-in، وبعدين GWP من الطلب لحد الـ issue. السيرفر رفض الـ issue من PMP (403)، ورفض الحفظ على version قديمة (409)، وإدى رقم CL1-GWP-0001، والـ `#CODE` اتحقق منه بـ `verify-code`، والـ audit_log سجّل 4 خطوات. بعد التجربة اتمسحت بيانات الاختبار واتصفّر العداد.
+- **لسه:** الموقع اللايف لسه demo لحد ما متغيرات GitHub تتحط (خطوة 5).
 
 ## اللي لسه
 - **من غير نت (اتعمل):** الـ book-in/out بس هو اللي بيتحفظ على الجهاز من غير نت، وبيتبعت للسيرفر لوحده أول ما النت يرجع (كل 45 ثانية، أو من زرار "Sync now"). كل تصريح ليه نسخة واحدة مستنية، ومعاها الـ version اللي اتبنت عليه، فلو حد غيّر التصريح في الوقت ده السيرفر بيرفضها، والرفض بيظهر بالسبب. أما الـ approvals والـ issue والـ closure فمش بتتحفظ أوفلاين خالص، وبتظهر "Not saved".
