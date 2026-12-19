@@ -119,14 +119,14 @@ def extra_sections(T, iso):
     live_rows = [
         (T('الموقع بيرد', 'Site responds'), 'HTTP 200 (GitHub Pages)', 'HTTP 200', ok),
         (T('HTTPS إجباري (HSTS)', 'HTTPS enforced (HSTS)'), 'max-age=31556952', 'max-age=31556952', ok),
-        (T('أول ظهور للشاشة', 'First screen paint'), L['fcp'], '~0.86s', part),
+        (T('أول ظهور للشاشة', 'First screen paint'), T(*L['fcp'].split('|')), '~0.86s', ok),
         (T('حجم التحميل من الموقع نفسه', 'Download from the site itself'), L['transfer'], '~1.90 MB', ok),
-        (T('ملفات من بره الموقع', 'Files from outside the site'), T(L['third_ar'], L['third_en']), T('صفر', 'zero'), no),
+        (T('ملفات من بره الموقع', 'Files from outside the site'), T(L['third_ar'], L['third_en']), T('صفر', 'zero'), 'fixed'),
         (T('أخطاء في الـ console', 'Console errors'), '0', '0', ok),
         (T('طلبات السيرفر (Supabase)', 'Server requests (Supabase)'), T(L['api_ar'], L['api_en']), '—', ok),
         (T('الـ CORS مقفول على الموقع بس', 'CORS limited to the site'), T('موقع غريب بياخد رد باسم موقعنا بس، فالمتصفح بيرفض', 'a foreign origin only gets our site in the reply, so the browser blocks it'), T('مقفول', 'restricted'), ok),
     ]
-    sym = {ok: T('✔ متأكد', '✔ Confirmed'), part: T('≈ مختلف حسب الشبكة', '≈ Depends on network'), no: T('✖ غير دقيق', '✖ Not accurate')}
+    sym = {ok: T('✔ متأكد', '✔ Confirmed'), part: T('≈ مختلف حسب الشبكة', '≈ Depends on network'), no: T('✖ غير دقيق', '✖ Not accurate'), 'fixed': T('✔ اتصلح', '✔ Fixed')}
     lrows = ''.join(f'<tr><td><b>{iso(E(a))}</b></td><td class="en">{iso(E(b))}</td><td class="en">{iso(E(c))}</td><td class="c {k}">{sym[k]}</td></tr>' for a, b, c, k in live_rows)
 
     sec = [
@@ -141,7 +141,7 @@ def extra_sections(T, iso):
     srows = ''.join(f'<tr><td><b>{iso(E(a))}</b></td><td>{iso(E(b))}</td><td class="en small">{E(c)}</td></tr>' for a, b, c in sec)
 
     road = [
-        (T('عالية', 'High'), T('تحميل CanvasKit من الموقع نفسه بدل Google', 'Serve CanvasKit from the site, not Google'), T('لو شبكة الموقع قافلة Google، التطبيق ممكن مايفتحش. الحل بناء الويب بـ --no-web-resources-cdn.', 'If a site network blocks Google, the app may not open. Fix: build the web app with --no-web-resources-cdn.'), T('جديد من الفحص ده', 'New from this check')),
+        (T('✔ اتعمل', '✔ Done'), T('تحميل CanvasKit والفونتات من الموقع نفسه بدل Google', 'Serve CanvasKit and fonts from the site, not Google'), T('اتعمل في commit e43437d (--no-web-resources-cdn)، فالتطبيق بيفتح حتى لو الشبكة قافلة Google.', 'Done in commit e43437d (--no-web-resources-cdn), so the app opens even where the network blocks Google.'), T('جديد من الفحص ده', 'New from this check')),
         (T('عالية', 'High'), T('حد طلبات لكل مستخدم على ptw-commit', 'Per-user rate limit on ptw-commit'), T('النهارده الحد موجود على اللينكات العامة بس.', 'Today the limit exists on public endpoints only.'), 'Gemini'),
         (T('عالية', 'High'), T('Content-Security-Policy في web/index.html', 'Content-Security-Policy in web/index.html'), T('مش موجودة دلوقتي. بتقلل خطر XSS.', 'Not present today. Reduces XSS risk.'), 'Gemini'),
         (T('عالية', 'High'), T('ربط Sentry', 'Connect Sentry'), T('مكان الربط جاهز (ErrorLog.remoteSink) بس مش متوصل بحساب.', 'The hook is ready (ErrorLog.remoteSink) but not connected to an account.'), 'Gemini'),

@@ -65,3 +65,5 @@ ul { padding-inline-start: 18px; }
 .warn { color: #a15c00; font-weight: 700; }
 ol.pts li { margin: 4px 0; }
 .areas td.small { font-size: 8pt; }
+.areas td.c.pass, .areas td.c.warn, .areas td.c.fail { white-space: nowrap; }
+.fixed { color: var(--ok); font-weight: 700; white-space: nowrap; }

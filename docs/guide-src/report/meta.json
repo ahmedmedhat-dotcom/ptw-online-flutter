@@ -4,13 +4,13 @@
  "commit": "fb413d6",
  "env": "Flutter 3.50.2 (stable) · Node.js 26.14 · PGlite (Postgres) · macOS 27.2",
  "live": {
-  "fcp": "~1.5 s",
+  "fcp": "~0.7 s (أول زيارة ~3.7 s)|~0.7 s (first visit ~3.7 s)",
   "transfer": "~1.87 MB (gzip)",
-  "third_ar": "CanvasKit (محرك الرسم بتاع Flutter) وفونت Roboto واحد من Google (gstatic.com)",
-  "third_en": "CanvasKit (the Flutter drawing engine) and one Roboto font from Google (gstatic.com)",
-  "api_ar": "5 طلبات، كلها 200",
-  "api_en": "5 requests, all 200",
-  "note_ar": "اتقاس في متصفح على Mac، من بعد ما المستخدم كان داخل قبل كده. وقت أول ظهور بيختلف حسب الشبكة والـ cache، فرقم جيميناي (0.86s) ورقمنا (1.5s) الاتنين ممكنين. الـ 1.87 MB مابيشملوش ملفات CanvasKit اللي جاية من Google.",
-  "note_en": "Measured in a browser on a Mac, with a user already signed in. First paint depends on network and cache, so both the Gemini figure (0.86 s) and ours (1.5 s) are plausible. The 1.87 MB does not include the CanvasKit files served by Google."
+  "third_ar": "صفر من commit e43437d. قبل كده CanvasKit وفونت Roboto كانوا بيتحمّلوا من Google",
+  "third_en": "Zero since commit e43437d. Before it, CanvasKit and a Roboto font came from Google",
+  "api_ar": "كلها 200",
+  "api_en": "all 200",
+  "note_ar": "اتقاس في متصفح على Mac والمستخدم داخل. أول زيارة أبطأ عشان المتصفح بينزّل CanvasKit (حوالي 3 MB) مرة واحدة من الموقع نفسه، وبعد كده بيتحفظ عنده. والـ 1.87 MB اتقاسوا قبل الإصلاح ومش شاملين CanvasKit.",
+  "note_en": "Measured in a browser on a Mac with a user signed in. The first visit is slower because the browser downloads CanvasKit (about 3 MB) once from the site itself; after that it is cached. The 1.87 MB was measured before the fix and excludes CanvasKit."
  }
 }
