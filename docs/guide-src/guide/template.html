@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>ALSTOM PTW Online — دليل التطبيق وتقرير الاختبارات</title>
+<style>
+  @page { size: A4; margin: 16mm 14mm 18mm 14mm; @bottom-center { content: "Page " counter(page) " of " counter(pages); font-family: Helvetica, Arial, sans-serif; font-size: 8pt; color: #5b6475; } @bottom-left { content: "ALSTOM PTW Online — Guide & Test Report"; font-family: Helvetica, Arial, sans-serif; font-size: 7.5pt; color: #8a92a3; } }
+  @page :first { @bottom-center { content: none; } @bottom-left { content: none; } }
+  :root { --navy:#13213c; --red:#d3242b; --ink:#1d2433; --muted:#5b6475; --line:#d9dde5; --soft:#f3f5f9; --ok:#137a43; }
+  * { box-sizing: border-box; }
+  body { font-family: "SF Arabic", "Geeza Pro", "Noto Sans Arabic", "Segoe UI", sans-serif; color: var(--ink); font-size: 10.5pt; line-height: 1.75; margin: 0; }
+  .en, code, .file { font-family: "SF Pro Text", "Helvetica Neue", Arial, sans-serif; direction: ltr; unicode-bidi: isolate; }
+  code { background: var(--soft); border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; font-size: 9pt; }
+  h1 { color: var(--navy); font-size: 22pt; margin: 0 0 6px; }
+  h2 { color: var(--navy); font-size: 15pt; border-bottom: 3px solid var(--red); padding-bottom: 4px; margin: 22px 0 10px; break-after: avoid; }
+  h3 { color: var(--navy); font-size: 11.5pt; margin: 16px 0 4px; break-after: avoid; }
+  h3 .file { font-size: 8.5pt; color: var(--muted); font-weight: normal; margin-inline-start: 6px; }
+  h3 .count { font-size: 8.5pt; background: var(--navy); color: #fff; border-radius: 10px; padding: 1px 8px; margin-inline-start: 6px; font-weight: normal; }
+  p { margin: 4px 0 8px; }
+  .muted { color: var(--muted); font-size: 9.5pt; }
+  ul { margin: 4px 0 8px; padding-inline-start: 20px; }
+  li { margin: 2px 0; }
+  table { width: 100%; border-collapse: collapse; margin: 6px 0 12px; font-size: 9.5pt; }
+  th, td { border: 1px solid var(--line); padding: 5px 7px; vertical-align: top; text-align: start; }
+  th { background: var(--navy); color: #fff; font-weight: 600; }
+  tr { break-inside: avoid; }
+  tbody tr:nth-child(even) td { background: #fafbfd; }
+  table.tests td.en { font-size: 8.3pt; color: #334; width: 36%; text-align: left; }
+  table.tests td.n, table.tests th.n { width: 26px; text-align: center; }
+  table.tests td.r, table.tests th.r { width: 58px; text-align: center; white-space: nowrap; }
+  td.pass { color: var(--ok); font-weight: 700; }
+  td.fail { color: var(--red); font-weight: 700; }
+  .cover { height: 255mm; display: flex; flex-direction: column; justify-content: center; break-after: page; }
+  .cover .brand { font-family: "Helvetica Neue", Arial, sans-serif; font-weight: 800; font-size: 30pt; color: var(--navy); letter-spacing: 1px; direction: ltr; text-align: right; }
+  .cover .brand span { color: var(--red); }
+  .cover .bar { height: 6px; width: 120px; background: var(--red); margin: 14px 0 18px; }
+  .cover .sub { font-size: 14pt; color: var(--muted); }
+  .cover .meta { margin-top: 40px; font-size: 10pt; color: var(--muted); }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0 14px; }
+  .kpi { border: 1px solid var(--line); border-top: 4px solid var(--navy); border-radius: 4px; padding: 8px 10px; background: #fff; break-inside: avoid; }
+  .kpi b { display: block; font-size: 18pt; color: var(--navy); font-family: "Helvetica Neue", Arial, sans-serif; line-height: 1.2; }
+  .kpi.good { border-top-color: var(--ok); } .kpi.good b { color: var(--ok); }
+  .kpi span { font-size: 9pt; color: var(--muted); }
+  .note { border-inline-start: 4px solid var(--red); background: #fff5f5; padding: 8px 12px; margin: 8px 0 12px; break-inside: avoid; }
+  .box { border: 1px solid var(--line); background: var(--soft); border-radius: 4px; padding: 8px 12px; margin: 8px 0 12px; break-inside: avoid; }
+  .arch { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin: 10px 0; direction: ltr; }
+  .arch .col { border: 1.5px solid var(--navy); border-radius: 6px; padding: 8px; background: #fff; break-inside: avoid; }
+  .arch .col h4 { margin: 0 0 6px; font-size: 10pt; color: #fff; background: var(--navy); border-radius: 3px; padding: 3px 6px; text-align: center; font-family: "Helvetica Neue", Arial, sans-serif; }
+  .arch .col div { font-size: 8.6pt; border: 1px dashed var(--line); border-radius: 3px; padding: 3px 6px; margin: 4px 0; font-family: "Helvetica Neue", Arial, sans-serif; text-align: left; }
+  .flow { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 6px 0 12px; direction: ltr; justify-content: flex-end; }
+  .flow span { background: var(--navy); color: #fff; border-radius: 3px; padding: 2px 8px; font-size: 8.8pt; font-family: "Helvetica Neue", Arial, sans-serif; }
+  .flow i { color: var(--red); font-style: normal; font-weight: 700; }
+  .toc li { margin: 1px 0; }
+  .pb { break-before: page; }
+</style>
+</head>
+<body>
+
+<section class="cover">
+  <div class="brand">ALSTOM <span>|</span> PTW Online</div>
+  <div class="bar"></div>
+  <h1>دليل التطبيق وتقرير الاختبارات</h1>
+  <div class="sub">نظام تصاريح العمل الإلكترونية (Permit To Work) لمشاريع السكك الحديدية: الشرح المعماري، وقواعد العمل، والأمان، والأداء، ونتيجة كل اختبار.</div>
+  <div class="meta">
+    الإصدار: <span class="en">main @ 78885c4</span> &nbsp;·&nbsp; التاريخ: 19 ديسمبر 2026<br>
+    الموقع: <span class="en">https://ahmedmedhat-dotcom.github.io/ptw-online-flutter/</span><br>
+    كل البيانات المذكورة في الوثيقة دي بيانات تجريبية (Sample data).
+  </div>
+</section>
+
+<h2>المحتويات</h2>
+<ol class="toc">
+  <li>الملخص التنفيذي</li>
+  <li>التطبيق بيعمل إيه</li>
+  <li>البنية المعمارية (Architecture)</li>
+  <li>قواعد العمل الثابتة (Domain invariants)</li>
+  <li>الأمان (Security)</li>
+  <li>الأداء والسرعة (Performance)</li>
+  <li>البيانات والتخزين والنسخ الاحتياطي</li>
+  <li>التشغيل والنشر (Deployment)</li>
+  <li>تقرير الاختبارات بالتفصيل</li>
+  <li>التحقق على السيرفر الحقيقي (Live verification)</li>
+  <li>الحدود المعروفة والخطوات الجاية</li>
+  <li>ملحق: سجل التغييرات</li>
+</ol>
+
+<h2>1. الملخص التنفيذي</h2>
+<div class="kpis">
+  <div class="kpi good"><b>{{N_ALL}}/{{N_ALL}}</b><span>اختبار آلي نجح (صفر فشل)</span></div>
+  <div class="kpi"><b>{{N_FL}}</b><span>اختبار Flutter (التطبيق)</span></div>
+  <div class="kpi"><b>{{N_BE}}</b><span>اختبار Backend (السيرفر والداتابيز)</span></div>
+  <div class="kpi good"><b>0</b><span>errors و warnings في الـ static analysis</span></div>
+</div>
+<p><b>ALSTOM PTW Online</b> بيحوّل نماذج تصاريح العمل الورقية (TAP وGWP وSWAP وENR) لنظام إلكتروني. النظام فيه سلسلة موافقات حسب الأدوار، وتوقيعات بكود تحقق، وكشف تعارض بين الأعمال على نفس الخط، وطباعة PDF بنفس شكل الورقة الرسمية.</p>
+<ul>
+  <li><b>الواجهة:</b> Flutter، شغالة كـ Web على GitHub Pages، وممكن تتبني Android.</li>
+  <li><b>السيرفر:</b> Supabase (Postgres + Row Level Security + Edge Functions) في Frankfurt. كل كتابة بتعدّي على السيرفر وهو اللي بيتأكد من القواعد.</li>
+  <li><b>الحالة:</b> الموقع اللايف شغال على السيرفر بتسجيل دخول، واتجرب على المشروع الحقيقي.</li>
+  <li><b>الجودة:</b> {{N_ALL}} اختبار آلي كلهم نجحوا، والـ static analysis مافيهوش errors ولا warnings. فيه 26 ملاحظة من نوع info بس (أسلوب كتابة)، ومحدش منها بيأثر على الشغل.</li>
+</ul>
+
+<h2>2. التطبيق بيعمل إيه</h2>
+<h3>أنواع التصاريح</h3>
+<table>
+  <thead><tr><th>النوع</th><th>الاسم</th><th>الاستخدام</th></tr></thead>
+  <tbody>
+    <tr><td class="en">TAP</td><td class="en">Track Access Permit</td><td>شغل على الخط أو جنبه. ممكن يحتاج ENR، وفيه Cut line وSlackness.</td></tr>
+    <tr><td class="en">GWP</td><td class="en">General Work Permit</td><td>شغل في المباني والغرف الفنية.</td></tr>
+    <tr><td class="en">SWAP</td><td class="en">Shared Works Area Permit</td><td>شغل في منطقة طرف تاني.</td></tr>
+    <tr><td class="en">ENR</td><td class="en">Engineering Notice / Restriction</td><td>إشعار هندسي (إفادة) جزء من الـ TAP: بيتعرض جوه شاشته، وبيتطبع كآخر صفحة في الـ PDF بتاعه، وبيتوافق عليه من بره بلينكين.</td></tr>
+  </tbody>
+</table>
+
+<h3>الأدوار</h3>
+<table>
+  <thead><tr><th>الدور</th><th>المسؤولية</th></tr></thead>
+  <tbody>
+    <tr><td class="en">REQ — Requester</td><td>بيطلب التصريح، وبيعدّله لو رجع له.</td></tr>
+    <tr><td class="en">PIC — Person In Charge</td><td>المسؤول في الموقع: بيراجع الطلب، وبيطلب شبابيك الـ ENR اليومية، وبيعمل book-in/out.</td></tr>
+    <tr><td class="en">EHS — Safety</td><td>بيراجع السلامة، وممكن يضيف ملاحظات اختيارية من غير ما يرفض.</td></tr>
+    <tr><td class="en">HOST</td><td>الجهة المضيفة للشغل.</td></tr>
+    <tr><td class="en">PMA / PMP — Permit Manager</td><td>مدير التصاريح عند ALSTOM أو عند الشريك (RME / CP). بيصدر ويقفل ويعلّق، والنظام بيحدد مين فيهم حسب نوع التصريح والشركة.</td></tr>
+  </tbody>
+</table>
+
+<h3>دورة حياة التصريح</h3>
+<div class="flow"><span>REQ submit</span><i>→</i><span>PIC check</span><i>→</i><span>EHS validate</span><i>→</i><span>PM issue (open)</span><i>→</i><span>book-in / out</span><i>→</i><span>renew weekly</span><i>→</i><span>close</span></div>
+<p class="muted">في أي مرحلة ممكن التصريح يرجع لصاحبه (returned) يعدّله ويبعته تاني، أو يتلغي، أو يتعلّق (suspend) ويرجع. وزرار "Continue as new permit" بينسخ البيانات لتصريح جديد برقم جديد.</p>
+
+<h3>الـ ENR على طبقتين</h3>
+<ul>
+  <li><b>Master ENR Notice:</b> بيغطي مدة الـ TAP كلها، ولازم يتوافق عليه قبل ما الـ TAP يصدر.</li>
+  <li><b>موافقة خارجية بمرحلتين من غير PIN:</b> مهندس الـ Resident بيوقّع على Link #1، والنظام بيطلّع Link #2 لوحده لمهندس الـ Track. الـ ENR مبيتوافقش عليه غير بعد التوقيعين. وكل لينك يتستخدم مرة واحدة وبينتهي بعد 7 أيام.</li>
+  <li><b>الإفادة جزء من الـ TAP:</b> مش بتظهر كتصريح لوحدها في القوائم. تفاصيلها وأزرار اللينكات جوه شاشة الـ TAP، وبتتطبع كآخر صفحة في PDF الـ TAP (مثلاً صفحة 3 من 3). ولسه ليها رقم ENR خاص بيها واعتماد بمرحلتين.</li>
+  <li><b>Daily ENR Windows:</b> بتتعمل يوم D-1. الـ PIC بيطلبها، والـ PM بيأكدها، ولازم handback قبل ما الـ book-in يكمّل. والحالات: Planned ← Requested ← Confirmed ← Handed back / Cancelled.</li>
+</ul>
+
+<h3>شاشات التطبيق</h3>
+<ul>
+  <li><b>My tasks:</b> المهام اللي مستنية الدور الحالي، وعداد مباشر للبلوك اليومي، وملخص الموقع لواتساب (Daily brief).</li>
+  <li><b>All permits:</b> كل التصاريح، مع بحث وفلترة.</li>
+  <li><b>New request:</b> طلب جديد بنفس حقول الورقة الرسمية، مع تحقق من المدة والـ KP والتعارض.</li>
+  <li><b>Register:</b> سجل التصاريح، وتصدير CSV.</li>
+  <li><b>Permit detail:</b> المراجعة، والتوقيع، والـ book-in/out، والتعليق، والقفل، والإلغاء، وعرض الـ PDF الرسمي.</li>
+  <li><b>بوابة ENR الخارجية:</b> صفحة للمهندس اللي من بره، من غير حساب، بلينك آمن.</li>
+</ul>
+
+<h2 class="pb">3. البنية المعمارية (Architecture)</h2>
+<div class="arch">
+  <div class="col"><h4>Client — Flutter</h4>
+    <div>UI screens (Material 3, ALSTOM theme)</div>
+    <div>PtwController (Riverpod state)</div>
+    <div>PtwEngine (domain rules)</div>
+    <div>PtwAccessPolicy (role guard)</div>
+    <div>PDF builders (official A4)</div>
+    <div>IndexedDB image cache</div>
+    <div>Offline outbox (book-in/out)</div>
+  </div>
+  <div class="col"><h4>Supabase Edge Functions</h4>
+    <div>ptw-commit (JWT): workflow + role + signer checks, server numbers, HMAC #CODE, version check, audit</div>
+    <div>enr-link (public, rate-limited): external 2-stage ENR</div>
+    <div>verify-code (public, rate-limited)</div>
+    <div>policy.ts = mirror of PtwAccessPolicy</div>
+  </div>
+  <div class="col"><h4>Postgres + RLS</h4>
+    <div>companies · projects</div>
+    <div>profiles · memberships</div>
+    <div>permits (jsonb + version)</div>
+    <div>permit_images (project + sha256)</div>
+    <div>signature_codes · audit_log</div>
+    <div>private: secret, hashed ENR links, rate limits</div>
+  </div>
+</div>
+<p><b>القراية:</b> التطبيق بيقرا مباشرة من Postgres من خلال الـ Data API، والـ RLS بيقصر كل مستخدم على مشاريعه بس. <b>الكتابة:</b> مفيش كتابة مباشرة خالص. كل تغيير بيروح لـ <code>ptw-commit</code>، اللي بيتأكد من الدور والخطوة والتوقيع والـ version، وبعدين يكتب كل حاجة في transaction واحدة (atomic).</p>
+
+<h3>ملفات الكود الأساسية</h3>
+<table>
+  <thead><tr><th>الملف</th><th>دوره</th></tr></thead>
+  <tbody>
+    <tr><td class="en">lib/domain/ptw_engine.dart</td><td>كل قواعد العمل: التوجيه، والترقيم، والتعارض، والـ 30 يوم، وCut line، والشبابيك اليومية.</td></tr>
+    <tr><td class="en">lib/domain/access_policy.dart</td><td>مين يقدر يعمل إيه، ومطبّق جوه الـ controller.</td></tr>
+    <tr><td class="en">lib/state/ptw_controller.dart</td><td>حالة التطبيق، والحفظ، والمزامنة، والتحديث التلقائي.</td></tr>
+    <tr><td class="en">lib/data/repositories/*</td><td>التخزين المحلي (وضع العرض) والتخزين على السيرفر.</td></tr>
+    <tr><td class="en">lib/pdf/*</td><td>نماذج الـ PDF الرسمية (TAP وGWP وSWAP وENR).</td></tr>
+    <tr><td class="en">supabase/functions/_shared/*.ts</td><td>منطق السيرفر (handlers وpolicy).</td></tr>
+    <tr><td class="en">supabase/migrations/*.sql</td><td>الجداول، والـ RLS، والصلاحيات، والدوال، والـ indexes.</td></tr>
+  </tbody>
+</table>
+<div class="box"><b>وضعين تشغيل:</b> من غير متغيرات Supabase وقت الـ build، التطبيق بيبقى "وضع عرض" ببيانات تجريبية على الجهاز. ولو المتغيرات موجودة، بيبقى "وضع سيرفر": تسجيل دخول، والأدوار من الحساب، وكل الكتابة على السيرفر. الموقع اللايف دلوقتي في وضع السيرفر.</div>
+
+<h2>4. قواعد العمل الثابتة (Domain invariants)</h2>
+<p>القواعد دي مكتوبة في الكود ومتغطية باختبارات، وماينفعش تتغير من غير قرار.</p>
+<table>
+  <thead><tr><th>#</th><th>القاعدة</th><th>اتأكدنا منها بـ</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td>أقصى مدة للتصريح 30 يوم بالظبط لكل الأنواع، وده يشمل TAP مع ENR.</td><td class="en">validatePermitDateRange test</td></tr>
+    <tr><td>2</td><td>Cut line على خط بيحط Slackness 8 km/h على الخط التاني لوحده، في الواجهة وAppendix 4 والتعارض والـ PDF والـ CSV.</td><td class="en">Cut line … adjacent track test</td></tr>
+    <tr><td>3</td><td>تحذير لو Slackness 30 km/h عدّت 500 متر في الاتجاه الواحد.</td><td class="en">Appendix 4 500m warning test</td></tr>
+    <tr><td>4</td><td>الأرقام الصحيحة زي 12 لـ 14 معناها KP 12+000 لـ 14+000، يعني 2000 متر، مش 2 متر.</td><td class="en">parseKpMeters test</td></tr>
+    <tr><td>5</td><td>ENR على طبقتين (Master + Daily windows)، والـ book-in محتاج شباك متأكد.</td><td class="en">Daily ENR tasks test</td></tr>
+    <tr><td>6</td><td>موافقة ENR خارجية بمرحلتين، وكل لينك مرة واحدة.</td><td class="en">TAP + two-stage external ENR (backend)</td></tr>
+    <tr><td>7</td><td>الـ EHS يقدر يضيف ملاحظات اختيارية من غير ما يرفض.</td><td>شاشة تفاصيل التصريح</td></tr>
+    <tr><td>8</td><td>التوقيع: رسم مرة واحدة + PIN من 4 أرقام، ورسم جديد إجباري للـ issue والـ close والـ cancel-open، وكل توقيع بـ #CODE.</td><td class="en">security + backend tests</td></tr>
+    <tr><td>9</td><td>بيانات تجريبية بس في الكود. مفيش بيانات حقيقية لمشاريع أو أشخاص.</td><td>مراجعة الكود</td></tr>
+    <tr><td>10</td><td>الصلاحيات في <code>PtwAccessPolicy</code> ومطبّقة جوه الـ controller وعلى السيرفر.</td><td class="en">role guard tests</td></tr>
+  </tbody>
+</table>
+
+<h2>5. الأمان (Security)</h2>
+<h3>طبقات الحماية</h3>
+<table>
+  <thead><tr><th>الطبقة</th><th>إزاي محمية</th></tr></thead>
+  <tbody>
+    <tr><td>الدخول</td><td>Supabase Auth بإيميل وباسورد، 12 حرف على الأقل. التسجيل العام مقفول، والأدمن بس اللي بيعمل الحسابات، وتأكيد الإيميل مفعّل.</td></tr>
+    <tr><td>الصلاحيات على الجهاز</td><td><code>PtwAccessPolicy</code> جوه الـ controller: أي action من دور غلط بيترفض قبل ما يتبعت.</td></tr>
+    <tr><td>الصلاحيات على السيرفر</td><td><code>policy.ts</code> نسخة مطابقة من قواعد التطبيق: بيتأكد من الدور، والعضوية في المشروع، والخطوة المسموحة، وإن التوقيع باسم المستخدم اللي داخل، وإن التوقيعات القديمة ماتتعدّلش.</td></tr>
+    <tr><td>الداتابيز</td><td>Row Level Security على كل الجداول. المستخدمين مايقدروش يكتبوا مباشرة (revoke insert/update/delete)، والجزء الخاص (private) مقفول، وصلاحيات الـ Data API متدية بشكل صريح.</td></tr>
+    <tr><td>كود التحقق #CODE</td><td>HMAC-SHA256 بمفتاح سري متولّد على السيرفر، 8 خانات، ومتسجّل في <code>signature_codes</code>. وفيه صفحة تحقق عامة (verify-code).</td></tr>
+    <tr><td>لينكات الـ ENR الخارجية</td><td>token عشوائي 256-bit، ومتخزن على السيرفر كـ hash بس، ومرة واحدة، و7 أيام، ولما يتعمل لينك جديد القديم بيتلغي. وفيه rate limit لكل IP.</td></tr>
+    <tr><td>الـ PIN</td><td>PBKDF2-HMAC-SHA256 مع salt. بعد 5 محاولات غلط بيتقفل، والقفل بيزيد لحد ساعة. والـ hashes القديمة بتترقّى لوحدها.</td></tr>
+    <tr><td>تضارب التعديلات</td><td>كل تصريح ليه version. الحفظ على نسخة قديمة بيترفض (409)، فمفيش تعديل بيضيع.</td></tr>
+    <tr><td>سجل المراجعة</td><td><code>audit_log</code>: مين عمل إيه وإمتى، لكل تغيير.</td></tr>
+    <tr><td>CORS</td><td>الـ functions بترد على عنوان الموقع الرسمي بس (<code>ALLOWED_ORIGINS</code>).</td></tr>
+    <tr><td>CSV</td><td>كل خلية بتعدّي على <code>neutralizeFormula</code> ضد حقن معادلات Excel.</td></tr>
+    <tr><td>المفاتيح</td><td>الـ service_role key عمره ما بيوصل للتطبيق. التطبيق فيه الـ Publishable key بس، وده معمول عشان يبقى public.</td></tr>
+    <tr><td>الكود</td><td>branch protection على <code>main</code>: ممنوع force push وممنوع المسح.</td></tr>
+  </tbody>
+</table>
+
+<h2>6. الأداء والسرعة (Performance)</h2>
+<p>اتعمل Speed audit على أساس الحجم المتوقع: <b>أكتر من 300 مستخدم</b>، و<b>أكتر من 3,000 تصريح في السنة</b>، و<b>صور كتير</b>، و<b>نت ضعيف أو بيقطع</b>. ده بيحط المشروع في Tier M.</p>
+<table>
+  <thead><tr><th>البند</th><th>اللي اتعمل</th><th>الأثر</th></tr></thead>
+  <tbody>
+    <tr><td>قايمة المهام</td><td><code>todosForRole</code> بيعمل index مرة واحدة بدل ما يدوّر لكل تصريح.</td><td>O(n) بدل O(n²)</td></tr>
+    <tr><td>القوايم الطويلة</td><td>Slivers (lazy) على الموبايل، والـ Register بيعرض 50 صف ومعاه "Show 50 more".</td><td>الشاشة بترسم اللي ظاهر بس</td></tr>
+    <tr><td>الخطوط</td><td>Noto Sans اتقصّ (subset) ومتضمّن في التطبيق، والتحميل من النت متوقف.</td><td>1.9 MB أقل في التحميل</td></tr>
+    <tr><td>عرض الصور</td><td><code>cacheWidth/cacheHeight</code> على الصور الصغيرة.</td><td>ذاكرة أقل</td></tr>
+    <tr><td>الصور على الجهاز</td><td>بره بيانات التصريح، في IndexedDB.</td><td>مفيش وقوف عند حد الـ 5 MB بتاع localStorage</td></tr>
+    <tr><td>الصور على السيرفر</td><td>كل صورة متخزنة مرة واحدة في <code>permit_images</code>، والجهاز بينزّلها مرة واحدة، ومبيرفعش غير الجديد.</td><td>التصريح بقى 521 حرف بدل ما يشيل الصورة كلها</td></tr>
+    <tr><td>التحديث التلقائي</td><td>كل 45 ثانية بيجيب التصاريح اللي اتغيرت من آخر مرة بس (<code>updated_at</code> وعليه index).</td><td>بيانات حديثة من غير reload كامل</td></tr>
+    <tr><td>الأوفلاين</td><td>الـ book-in/out بيتحفظ على الجهاز وبيتبعت لما النت يرجع.</td><td>الشغل في الموقع مايقفش</td></tr>
+    <tr><td>الداتابيز</td><td>indexes على <code>signature_codes(permit_id)</code> و<code>permits(project,status)</code> و<code>permits(updated_at)</code>.</td><td>استعلامات سريعة مع زيادة البيانات</td></tr>
+  </tbody>
+</table>
+
+<h2>7. البيانات والتخزين والنسخ الاحتياطي</h2>
+<ul>
+  <li><b>وضع العرض (على الجهاز):</b> البيانات محفوظة بـ version: <code>{"schema":3,"permits":[...]}</code>. الصور بره البيانات كـ <code>ptwimg:&lt;sha256&gt;</code>. لو البيانات باظت بتتحفظ في <code>ptw.v2.corrupt</code> وعمرها ما بتتبدّل لوحدها. ولو المساحة خلصت بيظهر "Not saved" والشاشة بترجع. وفيه تصدير واستيراد JSON.</li>
+  <li><b>وضع السيرفر:</b> Postgres على Supabase (Frankfurt). الصلاحيات بالـ RLS، والكتابة من خلال الـ functions بس.</li>
+  <li><b>النسخ الاحتياطي:</b> الخطة دلوقتي Free، ومافيهاش backups تلقائية. لحد ما يتقرر الاشتراك في Pro، فيه سكريبت <code>supabase/backup.sh</code>: بيقرا بس (read-only)، ومش محتاج Docker، وبيحفظ كل الجداول في ملف JSON بالتاريخ. الملف ده git بيتجاهله لأن فيه بيانات شخصية. اتجرب على السيرفر الحقيقي.</li>
+</ul>
+<div class="note"><b>توصية:</b> قبل ما تدخل بيانات تشغيل حقيقية، الأحسن الاشتراك في Supabase Pro ($25 في الشهر) عشان النسخ الاحتياطية اليومية. والقرار ده اتأجل لحد دلوقتي.</div>
+
+<h2>8. التشغيل والنشر (Deployment)</h2>
+<ul>
+  <li><b>الكود:</b> GitHub، فرع <code>main</code> محمي.</li>
+  <li><b>النشر:</b> GitHub Actions بيبني Flutter Web مع كل push وبينشره على GitHub Pages. متغيرات <code>SUPABASE_URL</code> و<code>SUPABASE_PUBLISHABLE_KEY</code> هي اللي بتشغّل وضع السيرفر.</li>
+  <li><b>السيرفر:</b> الـ migrations (4) والـ functions (3) متنشرين بـ Supabase CLI. وإعدادات Auth متخزنة في <code>supabase/config.toml</code>.</li>
+  <li><b>أوامر التحقق:</b> <code>flutter analyze</code> و<code>flutter test</code>، وللسيرفر <code>npm test</code> و<code>npm run typecheck</code>. الـ Backend tests بتشتغل على PGlite (Postgres حقيقي في الذاكرة) بالـ migrations نفسها، من غير Docker.</li>
+  <li><b>آخر نشر:</b> <code>78885c4</code>، ونتيجته success.</li>
+</ul>
+
+<h2 class="pb">9. تقرير الاختبارات بالتفصيل</h2>
+<div class="kpis">
+  <div class="kpi good"><b>{{N_ALL}}</b><span>إجمالي الاختبارات، كلها نجحت</span></div>
+  <div class="kpi"><b>{{N_FL}}</b><span>Flutter: <span class="en">flutter test</span></span></div>
+  <div class="kpi"><b>{{N_BE}}</b><span>Backend: <span class="en">npm test</span> (node:test + PGlite)</span></div>
+  <div class="kpi good"><b>✔</b><span><span class="en">tsc</span> typecheck نجح</span></div>
+</div>
+<p><b>إزاي اتعملت:</b> الأرقام دي من تشغيل حقيقي للاختبارات وقت كتابة الوثيقة (19/12/2026) على آخر نسخة من الكود. اختبارات الـ Flutter بتشتغل على قواعد العمل والـ controller والتخزين والواجهة نفسها (widget tests). اختبارات الـ Backend بتشغّل كود الـ Edge Functions الحقيقي على داتابيز Postgres حقيقية فيها الـ migrations والـ RLS نفسهم، وبتجرب مستخدمين بأدوار مختلفة.</p>
+<p class="muted">عمود "اسم الاختبار" بالإنجليزي زي ما هو في الكود، عشان أي حد يقدر يلاقيه.</p>
+
+<h3 style="font-size:13pt;margin-top:14px">أ) اختبارات التطبيق (Flutter) — {{N_FL}} اختبار</h3>
+{{FLUTTER_TABLES}}
+
+<h3 class="pb" style="font-size:13pt">ب) اختبارات السيرفر (Supabase Backend) — {{N_BE}} اختبار</h3>
+{{BACKEND_TABLES}}
+
+<h2 class="pb">10. التحقق على السيرفر الحقيقي (Live verification)</h2>
+<p>غير الاختبارات الآلية، اتعملت تجارب على مشروع Supabase الحقيقي والموقع اللايف. بيانات الاختبار اتمسحت بعدها، والعدادات رجعت صفر.</p>
+<table>
+  <thead><tr><th>التجربة</th><th>النتيجة المتوقعة</th><th>النتيجة الفعلية</th></tr></thead>
+  <tbody>
+    <tr><td><code>ptw-commit</code> من غير دخول</td><td>رفض</td><td class="pass">401 ✔</td></tr>
+    <tr><td><code>enr-link</code> بـ token مزيف</td><td>رفض</td><td class="pass">404 invalid link ✔</td></tr>
+    <tr><td><code>verify-code</code> بكود مش موجود</td><td>valid: false</td><td class="pass">200 valid:false ✔</td></tr>
+    <tr><td>تسجيل دخول الأدمن من الموقع</td><td>الاسم والأدوار من السيرفر</td><td class="pass">نجح ✔</td></tr>
+    <tr><td>GWP كامل: REQ ← PIC ← EHS ← PMA</td><td>كل الخطوات تتقبل</td><td class="pass">200 في كل خطوة ✔</td></tr>
+    <tr><td>إصدار GWP بتاع ALSTOM من PMP</td><td>رفض (المفروض PMA)</td><td class="pass">403 ✔</td></tr>
+    <tr><td>حفظ على version قديمة</td><td>رفض</td><td class="pass">409 ✔</td></tr>
+    <tr><td>رقم التصريح</td><td>السيرفر هو اللي يديه</td><td class="pass"><span class="en">CL1-GWP-0001</span> ✔</td></tr>
+    <tr><td>#CODE بتاع الإصدار في verify-code</td><td>valid</td><td class="pass">valid:true ✔</td></tr>
+    <tr><td>سجل المراجعة</td><td>4 خطوات</td><td class="pass">4 صفوف ✔</td></tr>
+    <tr><td>حفظ تصريح فيه صورة</td><td>الصورة بره التصريح</td><td class="pass">التصريح 521 حرف، والصورة في permit_images ✔</td></tr>
+    <tr><td>قراية الصورة</td><td>نفس الصورة بالظبط</td><td class="pass">مطابقة ✔</td></tr>
+    <tr><td>مرجع لصورة مش موجودة</td><td>رفض</td><td class="pass">409 ✔</td></tr>
+    <tr><td>الصورة على الجهاز (IndexedDB)</td><td>تتنزل مرة واحدة</td><td class="pass">اتحفظت بنفس الـ hash ✔</td></tr>
+    <tr><td>الموقع اللايف بعد النشر</td><td>شاشة دخول من غير أخطاء</td><td class="pass">✔، والـ console نضيف</td></tr>
+    <tr><td>CORS من عنوان الموقع الرسمي</td><td>مسموح</td><td class="pass">200 ✔</td></tr>
+    <tr><td>سكريبت النسخ الاحتياطي</td><td>ملف JSON بكل الجداول</td><td class="pass">نجح ✔</td></tr>
+  </tbody>
+</table>
+
+<h2>11. الحدود المعروفة والخطوات الجاية</h2>
+<table>
+  <thead><tr><th>البند</th><th>الحالة</th><th>الخطوة</th></tr></thead>
+  <tbody>
+    <tr><td>النسخ الاحتياطي التلقائي</td><td>الخطة Free</td><td>الاشتراك في Pro قبل البيانات الحقيقية. لحد ساعتها <code>backup.sh</code> مرة كل أسبوع.</td></tr>
+    <tr><td>حسابات الفريق</td><td>فيه حساب الأدمن بس</td><td>الأدمن يضيف كل مستخدم بدوره ومشروعه، والمستخدم يختار الباسورد بنفسه من إيميل الدعوة.</td></tr>
+    <tr><td>الدومين</td><td><span class="en">github.io</span></td><td>اختياري: دومين خاص (ساعتها يتحدّث <code>ALLOWED_ORIGINS</code> و<code>site_url</code>).</td></tr>
+    <tr><td>الأوفلاين</td><td>book-in/out بس</td><td>الموافقات والإصدار محتاجين نت، وده مقصود عشان الأمان.</td></tr>
+    <tr><td>ملاحظات الـ analyzer</td><td>26 info</td><td>أسلوب كتابة بس، ومفيش errors أو warnings.</td></tr>
+  </tbody>
+</table>
+
+<h2>12. ملحق: سجل التغييرات (Commits)</h2>
+<table>
+  <thead><tr><th>Commit</th><th>الوصف</th></tr></thead>
+  <tbody>
+    <tr><td class="en">78885c4</td><td>إفادة الـ ENR بقت جزء من الـ TAP: آخر صفحة في الـ PDF، وبتتدار من شاشة الـ TAP</td></tr>
+    <tr><td class="en">c8195db</td><td>سكريبت نسخ احتياطي من غير Docker، وتأجيل خطة Pro</td></tr>
+    <tr><td class="en">5c19c68</td><td>توثيق الصور على السيرفر والتحديث التلقائي</td></tr>
+    <tr><td class="en">50717e0</td><td>الصور متخزنة مرة واحدة على السيرفر، وتحديث تلقائي للي اتغير بس</td></tr>
+    <tr><td class="en">2c711e2</td><td>رسالة "Connected to the PTW server" في وضع السيرفر</td></tr>
+    <tr><td class="en">b65c05a</td><td>باسورد 12 حرف على الأقل، وتنضيف إعدادات Auth</td></tr>
+    <tr><td class="en">f3a2eae</td><td>الصور بره localStorage (IndexedDB)</td></tr>
+    <tr><td class="en">b98afdf</td><td>مفيش حفظ بيضيع في صمت لما المساحة تخلص</td></tr>
+    <tr><td class="en">ae8bd05</td><td>تصغير الخطوط (1.9 MB أقل)، وتقسيم الـ Register لصفحات</td></tr>
+    <tr><td class="en">8c9078e</td><td>قايمة مهام O(n)، وقايمة lazy، وصور أخف، وindex</td></tr>
+    <tr><td class="en">6568f9c</td><td>صلاحيات Data API صريحة</td></tr>
+    <tr><td class="en">ab8571a</td><td>book-in/out أوفلاين ومزامنة لما النت يرجع</td></tr>
+    <tr><td class="en">824ae44</td><td>السيرفر: قواعد على السيرفر، ودخول، ولينكات ENR، وتحقق #CODE</td></tr>
+    <tr><td class="en">bff1a42</td><td>تقوية الأمان: صلاحيات، ولينكات آمنة، وPIN KDF، وحماية البيانات (v1.0.0)</td></tr>
+    <tr><td class="en">3fd803a</td><td>توحيد Cut line + Slackness 8 km/h في الواجهة والـ PDF والـ CSV</td></tr>
+    <tr><td class="en">a3f6e30</td><td>طلبات ENR اليومية من الـ PIC، وENR بلينكين، والعداد المباشر، والملخص</td></tr>
+    <tr><td class="en">8a44b71</td><td>تصحيح حساب طول الـ KP، وملاحظات EHS</td></tr>
+    <tr><td class="en">6bed8d6</td><td>حد 30 يوم، وشبابيك ENR اليومية، وبوابة QR الخارجية</td></tr>
+    <tr><td class="en">2cc8b05</td><td>الإصدار الأول</td></tr>
+  </tbody>
+</table>
+
+</body>
+</html>

@@ -1,0 +1,282 @@
+<section class="cover">
+  <div class="brand">ALSTOM <span>|</span> PTW Online</div>
+  <div class="bar"></div>
+  <h1>Application Guide and Test Report</h1>
+  <div class="sub">Electronic Permit To Work system for railway projects: architecture, domain rules, security, performance, and the result of every test.</div>
+  <div class="meta">
+    Version: <span class="en">main @ 78885c4</span> &nbsp;·&nbsp; Date: 19 December 2026<br>
+    Site: <span class="en">https://ahmedmedhat-dotcom.github.io/ptw-online-flutter/</span><br>
+    All data shown in this document is sample data.
+  </div>
+</section>
+
+<h2>Contents</h2>
+<ol class="toc">
+  <li>Executive summary</li>
+  <li>What the application does</li>
+  <li>Architecture</li>
+  <li>Domain invariants</li>
+  <li>Security</li>
+  <li>Performance</li>
+  <li>Data, storage and backups</li>
+  <li>Deployment and operations</li>
+  <li>Detailed test report</li>
+  <li>Live verification on the real server</li>
+  <li>Known limits and next steps</li>
+  <li>Appendix: change history</li>
+</ol>
+
+<h2>1. Executive summary</h2>
+<div class="kpis">
+  <div class="kpi good"><b>{{N_ALL}}/{{N_ALL}}</b><span>automated tests passed (zero failures)</span></div>
+  <div class="kpi"><b>{{N_FL}}</b><span>Flutter tests (application)</span></div>
+  <div class="kpi"><b>{{N_BE}}</b><span>Backend tests (server and database)</span></div>
+  <div class="kpi good"><b>0</b><span>errors and warnings in static analysis</span></div>
+</div>
+<p><b>ALSTOM PTW Online</b> turns the paper permit-to-work forms (TAP, GWP, SWAP and ENR) into an electronic system. It provides a role-based approval chain, signatures with a verification code, clash detection for works on the same track, and PDF printing in the same layout as the official paper form.</p>
+<ul>
+  <li><b>Client:</b> Flutter, running as a web app on GitHub Pages; an Android build is also possible.</li>
+  <li><b>Server:</b> Supabase (Postgres + Row Level Security + Edge Functions) in Frankfurt. Every write goes through the server, which enforces the rules.</li>
+  <li><b>Status:</b> the live site runs on the server with sign-in, and was tested against the real project.</li>
+  <li><b>Quality:</b> {{N_ALL}} automated tests, all passing. Static analysis shows no errors or warnings, only 26 style-level infos with no functional impact.</li>
+</ul>
+
+<h2>2. What the application does</h2>
+<h3>Permit types</h3>
+<table>
+  <thead><tr><th>Type</th><th>Name</th><th>Used for</th></tr></thead>
+  <tbody>
+    <tr><td class="en">TAP</td><td class="en">Track Access Permit</td><td>Work on or next to the track. May require an ENR; supports Cut line and slackness restrictions.</td></tr>
+    <tr><td class="en">GWP</td><td class="en">General Work Permit</td><td>Work in buildings and technical rooms.</td></tr>
+    <tr><td class="en">SWAP</td><td class="en">Shared Works Area Permit</td><td>Work in another party's area.</td></tr>
+    <tr><td class="en">ENR</td><td class="en">Engineering Notice / Restriction</td><td>Engineering notice (Ifada) that is part of its TAP: shown inside the TAP screen, printed as the last page of the TAP PDF, approved externally through two links.</td></tr>
+  </tbody>
+</table>
+
+<h3>Roles</h3>
+<table>
+  <thead><tr><th>Role</th><th>Responsibility</th></tr></thead>
+  <tbody>
+    <tr><td class="en">REQ — Requester</td><td>Requests the permit and edits it if it is returned.</td></tr>
+    <tr><td class="en">PIC — Person In Charge</td><td>On-site lead: checks the request, requests daily ENR windows, books in and out.</td></tr>
+    <tr><td class="en">EHS — Safety</td><td>Safety review; can attach optional notes without rejecting.</td></tr>
+    <tr><td class="en">HOST</td><td>The host party of the work.</td></tr>
+    <tr><td class="en">PMA / PMP — Permit Manager</td><td>ALSTOM or partner (RME / CP) permit manager. Issues, closes and suspends; the system picks which one by permit type and company.</td></tr>
+  </tbody>
+</table>
+
+<h3>Permit lifecycle</h3>
+<div class="flow"><span>REQ submit</span><i>→</i><span>PIC check</span><i>→</i><span>EHS validate</span><i>→</i><span>PM issue (open)</span><i>→</i><span>book-in / out</span><i>→</i><span>renew weekly</span><i>→</i><span>close</span></div>
+<p class="muted">At any stage a permit can be returned to its author for editing and resubmission, cancelled, or suspended and resumed. "Continue as new permit" copies the details into a new permit with a new number.</p>
+
+<h3>Two-layer ENR</h3>
+<ul>
+  <li><b>Master ENR Notice:</b> covers the whole TAP period and must be approved before the TAP can be issued.</li>
+  <li><b>Two-stage external approval without a PIN:</b> the Resident Engineer signs Link #1; the system then generates Link #2 for the Track Engineer. The ENR is approved only after both have signed. Each link is single-use and expires after 7 days.</li>
+  <li><b>Part of the TAP:</b> the ENR Notice is not listed as a separate permit. Its details and link actions are inside the TAP screen, and it is printed as the last page of the TAP PDF (e.g. page 3 of 3). It still has its own ENR number and two-stage approval.</li>
+  <li><b>Daily ENR Windows:</b> generated on D-1, requested by the PIC, confirmed by the PM, and handed back before book-in can complete. States: Planned → Requested → Confirmed → Handed back / Cancelled.</li>
+</ul>
+
+<h3>Screens</h3>
+<ul>
+  <li><b>My tasks:</b> work waiting for the current role, a live daily-block countdown, and a daily WhatsApp site brief.</li>
+  <li><b>All permits:</b> every permit, with search and filters.</li>
+  <li><b>New request:</b> the same fields as the official form, with checks on duration, KP and clashes.</li>
+  <li><b>Register:</b> the permit register with CSV export.</li>
+  <li><b>Permit detail:</b> review, signing, book-in/out, suspend, close, cancel, and the official PDF.</li>
+  <li><b>External ENR portal:</b> a page for external engineers, no account needed, reached through a secure link.</li>
+</ul>
+
+<h2 class="pb">3. Architecture</h2>
+<div class="arch">
+  <div class="col"><h4>Client — Flutter</h4>
+    <div>UI screens (Material 3, ALSTOM theme)</div>
+    <div>PtwController (Riverpod state)</div>
+    <div>PtwEngine (domain rules)</div>
+    <div>PtwAccessPolicy (role guard)</div>
+    <div>PDF builders (official A4)</div>
+    <div>IndexedDB image cache</div>
+    <div>Offline outbox (book-in/out)</div>
+  </div>
+  <div class="col"><h4>Supabase Edge Functions</h4>
+    <div>ptw-commit (JWT): workflow + role + signer checks, server numbers, HMAC #CODE, version check, audit</div>
+    <div>enr-link (public, rate-limited): external 2-stage ENR</div>
+    <div>verify-code (public, rate-limited)</div>
+    <div>policy.ts = mirror of PtwAccessPolicy</div>
+  </div>
+  <div class="col"><h4>Postgres + RLS</h4>
+    <div>companies · projects</div>
+    <div>profiles · memberships</div>
+    <div>permits (jsonb + version)</div>
+    <div>permit_images (project + sha256)</div>
+    <div>signature_codes · audit_log</div>
+    <div>private: secret, hashed ENR links, rate limits</div>
+  </div>
+</div>
+<p><b>Reads:</b> the app reads Postgres directly through the Data API; RLS limits each user to their own projects. <b>Writes:</b> there are no direct writes. Every change goes to <code>ptw-commit</code>, which checks the role, the workflow step, the signature and the version, then writes everything in a single transaction (atomic).</p>
+
+<h3>Key source files</h3>
+<table>
+  <thead><tr><th>File</th><th>Role</th></tr></thead>
+  <tbody>
+    <tr><td class="en">lib/domain/ptw_engine.dart</td><td>All domain rules: routing, numbering, clashes, 30 days, Cut line, daily windows.</td></tr>
+    <tr><td class="en">lib/domain/access_policy.dart</td><td>Who may do what; enforced inside the controller.</td></tr>
+    <tr><td class="en">lib/state/ptw_controller.dart</td><td>Application state, saving, sync, automatic refresh.</td></tr>
+    <tr><td class="en">lib/data/repositories/*</td><td>Local storage (demo mode) and server storage.</td></tr>
+    <tr><td class="en">lib/pdf/*</td><td>Official PDF forms (TAP, GWP, SWAP, ENR).</td></tr>
+    <tr><td class="en">supabase/functions/_shared/*.ts</td><td>Server logic (handlers and policy).</td></tr>
+    <tr><td class="en">supabase/migrations/*.sql</td><td>Tables, RLS, grants, functions, indexes.</td></tr>
+  </tbody>
+</table>
+<div class="box"><b>Two run modes:</b> built without the Supabase variables, the app is a local demo with sample data on the device. Built with them, it runs in server mode: sign-in, roles from the account, and every write on the server. The live site is in server mode.</div>
+
+<h2>4. Domain invariants</h2>
+<p>These rules are implemented in code, covered by tests, and must not change without a decision.</p>
+<table>
+  <thead><tr><th>#</th><th>Rule</th><th>Verified by</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td>Maximum permit duration is exactly 30 days for every type, including TAP with ENR.</td><td class="en">validatePermitDateRange test</td></tr>
+    <tr><td>2</td><td>Cut line on one track automatically applies Slackness 8 km/h on the other track, in the UI, Appendix 4, clash checks, PDF and CSV.</td><td class="en">Cut line … adjacent track test</td></tr>
+    <tr><td>3</td><td>Warning when a 30 km/h slackness exceeds 500 m per direction.</td><td class="en">Appendix 4 500m warning test</td></tr>
+    <tr><td>4</td><td>Plain numbers such as 12 to 14 mean KP 12+000 to 14+000, i.e. 2000 m, not 2 m.</td><td class="en">parseKpMeters test</td></tr>
+    <tr><td>5</td><td>Two-layer ENR (Master + daily windows); book-in requires a confirmed window.</td><td class="en">Daily ENR tasks test</td></tr>
+    <tr><td>6</td><td>Two-stage external ENR approval; each link is single-use.</td><td class="en">TAP + two-stage external ENR (backend)</td></tr>
+    <tr><td>7</td><td>EHS can attach optional notes without rejecting.</td><td>Permit detail screen</td></tr>
+    <tr><td>8</td><td>Signatures: draw once + 4-digit PIN; a fresh drawing is mandatory for issue, close and cancel-open; every signature carries a #CODE.</td><td class="en">security + backend tests</td></tr>
+    <tr><td>9</td><td>Only sample data in the code; no real project or person data.</td><td>Code review</td></tr>
+    <tr><td>10</td><td>Permissions live in <code>PtwAccessPolicy</code> and are enforced in the controller and on the server.</td><td class="en">role guard tests</td></tr>
+  </tbody>
+</table>
+
+<h2>5. Security</h2>
+<h3>Layers of protection</h3>
+<table>
+  <thead><tr><th>Layer</th><th>How it is protected</th></tr></thead>
+  <tbody>
+    <tr><td>Sign-in</td><td>Supabase Auth with email and password (minimum 12 characters). Public sign-up is closed; only an admin creates accounts. Email confirmation is on.</td></tr>
+    <tr><td>Permissions on the device</td><td><code>PtwAccessPolicy</code> inside the controller: an action by the wrong role is refused before anything is sent.</td></tr>
+    <tr><td>Permissions on the server</td><td><code>policy.ts</code> mirrors the app rules exactly: checks the role, project membership, allowed workflow step, that the signature belongs to the signed-in user, and that existing signatures are unchanged.</td></tr>
+    <tr><td>Database</td><td>Row Level Security on every table. Users cannot write directly (insert/update/delete revoked). The private schema is closed. Data API grants are explicit.</td></tr>
+    <tr><td>#CODE verification</td><td>HMAC-SHA256 with a secret generated on the server, 8 characters, recorded in <code>signature_codes</code>, with a public verification endpoint (verify-code).</td></tr>
+    <tr><td>External ENR links</td><td>Random 256-bit token, stored on the server only as a hash, single use, 7 days; re-issuing revokes the old link. Rate limited per IP.</td></tr>
+    <tr><td>PIN</td><td>Salted PBKDF2-HMAC-SHA256. Locked after 5 wrong attempts, escalating up to one hour. Legacy hashes upgrade automatically.</td></tr>
+    <tr><td>Concurrent edits</td><td>Every permit has a version. A save on an old copy is refused (409), so no update is lost.</td></tr>
+    <tr><td>Audit trail</td><td><code>audit_log</code>: who did what and when, for every change.</td></tr>
+    <tr><td>CORS</td><td>Functions answer only the official site origin (<code>ALLOWED_ORIGINS</code>).</td></tr>
+    <tr><td>CSV</td><td>Every cell passes through <code>neutralizeFormula</code> against Excel formula injection.</td></tr>
+    <tr><td>Keys</td><td>The service_role key never reaches the app. The app holds only the publishable key, which is designed to be public.</td></tr>
+    <tr><td>Source control</td><td>Branch protection on <code>main</code>: force push and deletion are blocked.</td></tr>
+  </tbody>
+</table>
+
+<h2>6. Performance</h2>
+<p>A speed audit was done for the expected scale: <b>300+ users</b>, <b>3,000+ permits per year</b>, <b>many photos</b>, and <b>weak or intermittent networks</b>. That puts the project in Tier M.</p>
+<table>
+  <thead><tr><th>Item</th><th>What was done</th><th>Effect</th></tr></thead>
+  <tbody>
+    <tr><td>Task list</td><td><code>todosForRole</code> builds an index once instead of searching per permit.</td><td>O(n) instead of O(n²)</td></tr>
+    <tr><td>Long lists</td><td>Lazy slivers on mobile; the Register shows 50 rows with "Show 50 more".</td><td>Only visible rows are built</td></tr>
+    <tr><td>Fonts</td><td>Noto Sans subset and bundled; runtime font downloads disabled.</td><td>1.9 MB smaller download</td></tr>
+    <tr><td>Image display</td><td><code>cacheWidth/cacheHeight</code> on thumbnails.</td><td>Less memory</td></tr>
+    <tr><td>Photos on the device</td><td>Outside the permit data, in IndexedDB.</td><td>No 5 MB localStorage ceiling</td></tr>
+    <tr><td>Photos on the server</td><td>Each photo stored once in <code>permit_images</code>; the device downloads it once and uploads only new ones.</td><td>A permit row is 521 characters instead of carrying the whole photo</td></tr>
+    <tr><td>Automatic refresh</td><td>Every 45 s, fetches only permits changed since the last look (<code>updated_at</code>, indexed).</td><td>Fresh data without a full reload</td></tr>
+    <tr><td>Offline</td><td>Book-in/out is saved on the device and sent when the connection returns.</td><td>Site work does not stop</td></tr>
+    <tr><td>Database</td><td>Indexes on <code>signature_codes(permit_id)</code>, <code>permits(project,status)</code>, <code>permits(updated_at)</code>.</td><td>Queries stay fast as data grows</td></tr>
+  </tbody>
+</table>
+
+<h2>7. Data, storage and backups</h2>
+<ul>
+  <li><b>Demo mode (on the device):</b> versioned envelope <code>{"schema":3,"permits":[...]}</code>; photos kept outside as <code>ptwimg:&lt;sha256&gt;</code>. Unreadable data is preserved in <code>ptw.v2.corrupt</code> and never replaced silently. If storage is full, "Not saved" is shown and the screen reverts. JSON export and import are available.</li>
+  <li><b>Server mode:</b> Postgres on Supabase (Frankfurt), RLS for permissions, writes only through the functions.</li>
+  <li><b>Backups:</b> the current plan is Free, which has no automatic backups. Until a Pro subscription is decided, <code>supabase/backup.sh</code> exports every table read-only as a dated JSON file without needing Docker. The folder is git-ignored because it contains personal data. Tested against the real server.</li>
+</ul>
+<div class="note"><b>Recommendation:</b> before entering real operational data, subscribe to Supabase Pro ($25/month) for daily backups. This decision has been postponed for now.</div>
+
+<h2>8. Deployment and operations</h2>
+<ul>
+  <li><b>Source:</b> GitHub, protected <code>main</code> branch.</li>
+  <li><b>Deploy:</b> GitHub Actions builds Flutter Web on every push and publishes to GitHub Pages. The <code>SUPABASE_URL</code> and <code>SUPABASE_PUBLISHABLE_KEY</code> variables switch on server mode.</li>
+  <li><b>Server:</b> migrations (4) and functions (3) deployed with the Supabase CLI; Auth settings kept in <code>supabase/config.toml</code>.</li>
+  <li><b>Verification commands:</b> <code>flutter analyze</code>, <code>flutter test</code>; server: <code>npm test</code>, <code>npm run typecheck</code>. Backend tests run on PGlite (real Postgres in memory) with the same migrations, no Docker needed.</li>
+  <li><b>Latest deploy:</b> <code>78885c4</code>, result: success.</li>
+</ul>
+
+<h2 class="pb">9. Detailed test report</h2>
+<div class="kpis">
+  <div class="kpi good"><b>{{N_ALL}}</b><span>total tests, all passed</span></div>
+  <div class="kpi"><b>{{N_FL}}</b><span>Flutter: <span class="en">flutter test</span></span></div>
+  <div class="kpi"><b>{{N_BE}}</b><span>Backend: <span class="en">npm test</span> (node:test + PGlite)</span></div>
+  <div class="kpi good"><b>✔</b><span><span class="en">tsc</span> typecheck passed</span></div>
+</div>
+<p><b>Method:</b> these numbers come from a real run of the test suites on the latest code (19 December 2026). Flutter tests exercise the domain rules, the controller, storage and the UI itself (widget tests). Backend tests run the real Edge Function code against a real Postgres database with the same migrations and RLS, using users with different roles.</p>
+
+<h3 style="font-size:13pt;margin-top:14px">A) Application tests (Flutter) — {{N_FL}} tests</h3>
+{{FLUTTER_TABLES}}
+
+<h3 class="pb" style="font-size:13pt">B) Server tests (Supabase backend) — {{N_BE}} tests</h3>
+{{BACKEND_TABLES}}
+
+<h2 class="pb">10. Live verification on the real server</h2>
+<p>Besides the automated tests, checks were run against the real Supabase project and the live site. Test data was deleted afterwards and counters were reset to zero.</p>
+<table>
+  <thead><tr><th>Check</th><th>Expected</th><th>Actual</th></tr></thead>
+  <tbody>
+    <tr><td><code>ptw-commit</code> without sign-in</td><td>Refused</td><td class="pass">401 ✔</td></tr>
+    <tr><td><code>enr-link</code> with a forged token</td><td>Refused</td><td class="pass">404 invalid link ✔</td></tr>
+    <tr><td><code>verify-code</code> with an unknown code</td><td>valid: false</td><td class="pass">200 valid:false ✔</td></tr>
+    <tr><td>Admin sign-in from the site</td><td>Name and roles from the server</td><td class="pass">Passed ✔</td></tr>
+    <tr><td>Full GWP: REQ → PIC → EHS → PMA</td><td>Every step accepted</td><td class="pass">200 at every step ✔</td></tr>
+    <tr><td>Issue of an ALSTOM GWP by PMP</td><td>Refused (must be PMA)</td><td class="pass">403 ✔</td></tr>
+    <tr><td>Save on a stale version</td><td>Refused</td><td class="pass">409 ✔</td></tr>
+    <tr><td>Permit number</td><td>Assigned by the server</td><td class="pass"><span class="en">CL1-GWP-0001</span> ✔</td></tr>
+    <tr><td>Issue #CODE in verify-code</td><td>valid</td><td class="pass">valid:true ✔</td></tr>
+    <tr><td>Audit trail</td><td>4 steps</td><td class="pass">4 rows ✔</td></tr>
+    <tr><td>Save a permit with a photo</td><td>Photo stored outside the permit</td><td class="pass">Permit row 521 chars; photo in permit_images ✔</td></tr>
+    <tr><td>Read the photo back</td><td>Exactly the same image</td><td class="pass">Identical ✔</td></tr>
+    <tr><td>Reference to a missing image</td><td>Refused</td><td class="pass">409 ✔</td></tr>
+    <tr><td>Photo on the device (IndexedDB)</td><td>Downloaded once</td><td class="pass">Stored under the same hash ✔</td></tr>
+    <tr><td>Live site after deploy</td><td>Sign-in screen, no errors</td><td class="pass">✔ clean console</td></tr>
+    <tr><td>CORS from the official site origin</td><td>Allowed</td><td class="pass">200 ✔</td></tr>
+    <tr><td>Backup script</td><td>JSON file with every table</td><td class="pass">Passed ✔</td></tr>
+  </tbody>
+</table>
+
+<h2>11. Known limits and next steps</h2>
+<table>
+  <thead><tr><th>Item</th><th>Status</th><th>Next step</th></tr></thead>
+  <tbody>
+    <tr><td>Automatic backups</td><td>Free plan</td><td>Subscribe to Pro before real data; until then run <code>backup.sh</code> weekly.</td></tr>
+    <tr><td>Team accounts</td><td>Admin account only</td><td>The admin adds each user with their role and project; each user sets their own password from the invitation email.</td></tr>
+    <tr><td>Domain</td><td><span class="en">github.io</span></td><td>Optional custom domain (then update <code>ALLOWED_ORIGINS</code> and <code>site_url</code>).</td></tr>
+    <tr><td>Offline</td><td>Book-in/out only</td><td>Approvals and issue need a connection, by design for security.</td></tr>
+    <tr><td>Analyzer notes</td><td>26 infos</td><td>Style only; no errors or warnings.</td></tr>
+  </tbody>
+</table>
+
+<h2>12. Appendix: change history</h2>
+<table>
+  <thead><tr><th>Commit</th><th>Description</th></tr></thead>
+  <tbody>
+    <tr><td class="en">78885c4</td><td>ENR Notice (Ifada) is part of its TAP: last page of the TAP PDF, handled inside the TAP screen</td></tr>
+    <tr><td class="en">c8195db</td><td>Weekly backup script without Docker; Pro plan postponed</td></tr>
+    <tr><td class="en">5c19c68</td><td>Docs: server photo storage and automatic refresh</td></tr>
+    <tr><td class="en">50717e0</td><td>Server photos stored once + automatic refresh of changed permits</td></tr>
+    <tr><td class="en">2c711e2</td><td>"Connected to the PTW server" note in server mode</td></tr>
+    <tr><td class="en">b65c05a</td><td>12-character minimum password; Auth config cleanup</td></tr>
+    <tr><td class="en">f3a2eae</td><td>Photos outside localStorage (IndexedDB)</td></tr>
+    <tr><td class="en">b98afdf</td><td>Never lose a local save silently when storage is full</td></tr>
+    <tr><td class="en">ae8bd05</td><td>Font subset (−1.9 MB) and paged Register</td></tr>
+    <tr><td class="en">8c9078e</td><td>O(n) task list, lazy list, lighter images, FK index</td></tr>
+    <tr><td class="en">6568f9c</td><td>Explicit Data API grants</td></tr>
+    <tr><td class="en">ab8571a</td><td>Offline book-in/out queue and sync</td></tr>
+    <tr><td class="en">824ae44</td><td>Backend: server-side rules, sign-in, ENR links, #CODE verify</td></tr>
+    <tr><td class="en">bff1a42</td><td>Security hardening: role guards, secure links, PIN KDF, data safety (v1.0.0)</td></tr>
+    <tr><td class="en">3fd803a</td><td>Unified Cut line + Slackness 8 km/h across UI, PDF and CSV</td></tr>
+    <tr><td class="en">a3f6e30</td><td>PIC daily ENR requests, 2-link ENR, live countdown and brief</td></tr>
+    <tr><td class="en">8a44b71</td><td>KP length fix and EHS notes</td></tr>
+    <tr><td class="en">6bed8d6</td><td>30-day cap, daily ENR windows, QR external portal</td></tr>
+    <tr><td class="en">2cc8b05</td><td>Initial release</td></tr>
+  </tbody>
+</table>

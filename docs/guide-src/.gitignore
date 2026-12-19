@@ -1,0 +1,4 @@
+guide/guide.html
+guide/guide_en.html
+*.pdf
+__pycache__/

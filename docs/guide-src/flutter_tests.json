@@ -1,0 +1,296 @@
+{
+ "pdf_generation_test.dart": [
+  [
+   "Generates valid A4 PDFs for TAP (2 & 3 pages), GWP, SWAP, and ENR",
+   "success"
+  ],
+  [
+   "TAP PDF carries its ENR Notice as the last page",
+   "success"
+  ]
+ ],
+ "security_test.dart": [
+  [
+   "PinHasher PBKDF2-HMAC-SHA256 matches published test vectors",
+   "success"
+  ],
+  [
+   "PinHasher salted hash verifies the right PIN only and never repeats",
+   "success"
+  ],
+  [
+   "PinHasher legacy h53 hashes still verify and are flagged for upgrade",
+   "success"
+  ],
+  [
+   "PinHasher malformed stored hashes are rejected",
+   "success"
+  ],
+  [
+   "PinLockoutStore locks after 5 wrong PINs, escalates, and unlocks after the wait",
+   "success"
+  ],
+  [
+   "PinLockoutStore lock is capped at one hour",
+   "success"
+  ],
+  [
+   "EnrLinkPolicy issues 256-bit random tokens with expiry",
+   "success"
+  ],
+  [
+   "EnrLinkPolicy checks token, stage, expiry and single use",
+   "success"
+  ],
+  [
+   "EnrLinkPolicy parses deep links and rejects malformed ones",
+   "success"
+  ],
+  [
+   "CSV export neutralizes formula injection and escapes quotes",
+   "success"
+  ],
+  [
+   "LocalPermitRepository corrupt data is preserved, never re-seeded",
+   "success"
+  ],
+  [
+   "LocalPermitRepository legacy bare-list data migrates to the versioned envelope",
+   "success"
+  ],
+  [
+   "LocalPermitRepository export/import round-trips and invalid imports change nothing",
+   "success"
+  ],
+  [
+   "LocalPermitRepository reset keeps a device backup of the previous data",
+   "success"
+  ],
+  [
+   "PtwController guards corrupt storage surfaces an error instead of wiping data",
+   "success"
+  ],
+  [
+   "PtwController guards actions are refused for the wrong role",
+   "success"
+  ],
+  [
+   "PtwController guards ENR two-stage links are single use and stage-bound",
+   "success"
+  ],
+  [
+   "PtwController guards re-issuing a link disables the old one",
+   "success"
+  ],
+  [
+   "PtwController guards new PIN profiles are stored with salted PBKDF2",
+   "success"
+  ],
+  [
+   "Verification #CODE keyed codes depend on the secret and differ from the public hash",
+   "success"
+  ],
+  [
+   "Verification #CODE controller signs with a device key and codes are found in the register",
+   "success"
+  ],
+  [
+   "Device storage limit a save that does not fit is undone on screen and reported",
+   "success"
+  ],
+  [
+   "Device storage limit warns before the storage is full",
+   "success"
+  ]
+ ],
+ "ptw_engine_test.dart": [
+  [
+   "PtwEngine & Utilities parseKpMeters parses standard railway KP, plain km, KP prefix, and Arabic digits",
+   "success"
+  ],
+  [
+   "PtwEngine & Utilities pmOf routes TAP, ENR, GWP, and SWAP correctly",
+   "success"
+  ],
+  [
+   "PtwEngine & Utilities nextPermitNumber increments sequentially per project and type",
+   "success"
+  ],
+  [
+   "PtwEngine & Utilities findClashes detects overlapping TAP KPs & tracks and GWP rooms",
+   "success"
+  ],
+  [
+   "PtwEngine & Utilities Appendix 4 500m warning triggers only for Slackness 30 km/h > 500m",
+   "success"
+  ],
+  [
+   "PtwEngine & Utilities h53, pinHash, and 6-char verificationCode are deterministic",
+   "success"
+  ],
+  [
+   "PtwEngine & Utilities CSV exporter builds exact 11 columns for issued CL1 permits",
+   "success"
+  ],
+  [
+   "PtwEngine & Utilities validatePermitDateRange enforces 30 days max duration",
+   "success"
+  ],
+  [
+   "PtwEngine & Utilities overnight Daily ENR Window anchors to start date and ends next day",
+   "success"
+  ],
+  [
+   "PtwEngine & Utilities generateDailyWindows respects working days, excludes Friday and excludedDates",
+   "success"
+  ],
+  [
+   "PtwEngine & Utilities Daily ENR tasks surface at D-1, block book-in when overdue/unconfirmed, and support weekly renewal",
+   "success"
+  ],
+  [
+   "PtwEngine & Utilities Permit JSON round-trip preserves dailyWindows and portal signatures",
+   "success"
+  ],
+  [
+   "PtwEngine & Utilities Cut line on UP/DOWN auto-applies Slackness 8 km/h on adjacent track & counts in Appendix 4",
+   "success"
+  ],
+  [
+   "PtwEngine & Utilities todosForRole matches todoForRole for every permit and role",
+   "success"
+  ]
+ ],
+ "remote_backend_test.dart": [
+  [
+   "not signed in: sign-in screen, no permits",
+   "success"
+  ],
+  [
+   "sign in loads account, roles and permits; wrong password refused",
+   "success"
+  ],
+  [
+   "roles and projects are limited to the account",
+   "success"
+  ],
+  [
+   "account without roles is signed out with a clear message",
+   "success"
+  ],
+  [
+   "actions are committed to the server with the known version",
+   "success"
+  ],
+  [
+   "role guard still runs before anything is sent",
+   "success"
+  ],
+  [
+   "conflict: nothing changes locally, latest data is reloaded",
+   "success"
+  ],
+  [
+   "ENR link token is fetched for the PM and kept in memory only",
+   "success"
+  ],
+  [
+   "server-made ENR records survive the app JSON round-trip unchanged",
+   "success"
+  ],
+  [
+   "Verify #CODE asks the server for 8-character codes",
+   "success"
+  ],
+  [
+   "offline book-in/out book-in is queued offline, shown locally, sent later in one commit",
+   "success"
+  ],
+  [
+   "offline book-in/out approvals are never queued",
+   "success"
+  ],
+  [
+   "offline book-in/out a queued change refused by the server is kept with the reason",
+   "success"
+  ],
+  [
+   "photos stored once on the server downloaded once, kept on the device, never re-uploaded",
+   "success"
+  ],
+  [
+   "photos stored once on the server a new photo is uploaded once, then sent as a reference",
+   "success"
+  ],
+  [
+   "automatic refresh fetches only changes since the last look, and shows them",
+   "success"
+  ],
+  [
+   "automatic refresh offline refresh fails quietly and keeps the data",
+   "success"
+  ],
+  [
+   "user-facing messages for refused actions",
+   "success"
+  ]
+ ],
+ "app_smoke_test.dart": [
+  [
+   "App renders cleanly on desktop (1280x800) and switches tabs",
+   "success"
+  ],
+  [
+   "ENR Notice is part of its TAP, not a separate list entry",
+   "success"
+  ],
+  [
+   "App renders cleanly on mobile (390x844)",
+   "success"
+  ]
+ ],
+ "image_store_test.dart": [
+  [
+   "photos are stored outside the permit JSON and come back on load",
+   "success"
+  ],
+  [
+   "old data with inline photos still loads and moves out on next save",
+   "success"
+  ],
+  [
+   "unused images are removed, images in the device backup are kept",
+   "success"
+  ],
+  [
+   "export carries the photos themselves",
+   "success"
+  ],
+  [
+   "if the image store fails, photos are kept inline (nothing lost)",
+   "success"
+  ],
+  [
+   "default store (mobile/desktop) keeps images in their own keys",
+   "success"
+  ]
+ ],
+ "deep_link_and_reset_test.dart": [
+  [
+   "tampered ENR link shows the problem screen and no permit data",
+   "success"
+  ],
+  [
+   "unknown ENR number shows the problem screen",
+   "success"
+  ],
+  [
+   "valid token for a completed notice opens read-only portal",
+   "success"
+  ],
+  [
+   "reset asks for confirmation and cancel keeps data",
+   "success"
+  ]
+ ]
+}
