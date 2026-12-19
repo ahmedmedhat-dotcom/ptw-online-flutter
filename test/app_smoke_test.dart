@@ -65,6 +65,17 @@ void main() {
     await tester.tap(find.text('CL1-TAP-0001'));
     await tester.pumpAndSettle();
     expect(find.text('ENR Notice (Ifada)'), findsOneWidget);
+
+    // One book-in/out section only: Part 5 log, shown after Part 4 renewal.
+    final part4 = find.text('Part 4 · Weekly renewal');
+    final part5 = find.text('Part 5 · Daily book-in / book-out log');
+    expect(part4, findsOneWidget);
+    expect(part5, findsOneWidget);
+    expect(find.text('Daily book-in / book-out'), findsNothing);
+    expect(
+      tester.getTopLeft(part5).dy,
+      greaterThan(tester.getTopLeft(part4).dy),
+    );
   });
 
   testWidgets('App renders cleanly on mobile (390x844)', (tester) async {

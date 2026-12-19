@@ -500,21 +500,25 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
               now,
             ),
           ],
-          if (p.type == PermitType.tap && p.openedAt != null) ...[
-            const SizedBox(height: AlstomSpacing.xl),
-            Text('Daily book-in / book-out', style: tt.headlineSmall),
-            const SizedBox(height: AlstomSpacing.sm),
-            _buildBookInsSection(context, p),
-          ],
+          // TAP order: Part 4 Weekly Renewal, Part 6 Closure, then Part 5
+          // Daily Book-in / Book-out Log as the last section of the form.
           if (PtwEngine.supportsWeeklyRenewal(p) && p.openedAt != null) ...[
             const SizedBox(height: AlstomSpacing.xl),
-            Text('Weekly renewal', style: tt.headlineSmall),
+            Text(
+              p.type == PermitType.tap
+                  ? 'Part 4 · Weekly renewal'
+                  : 'Weekly renewal',
+              style: tt.headlineSmall,
+            ),
             const SizedBox(height: AlstomSpacing.sm),
             _buildRenewalsSection(context, p, eff, now),
           ],
           if (p.closure != null) ...[
             const SizedBox(height: AlstomSpacing.xl),
-            Text('Closure', style: tt.headlineSmall),
+            Text(
+              p.type == PermitType.tap ? 'Part 6 · Closure' : 'Closure',
+              style: tt.headlineSmall,
+            ),
             const SizedBox(height: AlstomSpacing.sm),
             Card(
               child: Padding(
@@ -527,6 +531,17 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                 ),
               ),
             ),
+          ],
+          if (p.type == PermitType.tap && p.openedAt != null) ...[
+            const SizedBox(height: AlstomSpacing.xl),
+            Text(
+              'Part 5 · Daily book-in / book-out log',
+              style: tt.headlineSmall,
+            ),
+            const SizedBox(height: 4),
+            Text(kTapBookInInstructions, style: tt.bodySmall),
+            const SizedBox(height: AlstomSpacing.sm),
+            _buildBookInsSection(context, p),
           ],
           const SizedBox(height: AlstomSpacing.xl),
           Text('History', style: tt.headlineSmall),
@@ -1739,7 +1754,7 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
 
       if (bi != null && bi.state == 'in' && role == PtwRole.pic) {
         panels.add(actionCard(
-          'Book out',
+          'Book out · Part 5 log',
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1806,7 +1821,7 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
 
       if (bi != null && bi.state == 'out' && pm) {
         panels.add(actionCard(
-          'Record book-out',
+          'Record book-out · Part 5 log',
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1850,7 +1865,7 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
         final bookInBlock = PtwEngine.bookInBlockReason(p, now);
         final confirmedWin = PtwEngine.currentConfirmedDailyWindow(p, now);
         panels.add(actionCard(
-          'Book in',
+          'Book in · Part 5 log',
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

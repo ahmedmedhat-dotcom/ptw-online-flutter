@@ -20,8 +20,12 @@ abstract final class TapPdfBuilder {
     final f = permit.fields;
     final enr = PtwEngine.enrOf(permit, allPermits);
     final bi = permit.bookins;
-    final hasExtraLogPage = bi.length > 4;
-    final tapPages = hasExtraLogPage ? 3 : 2;
+    // PART 5 Daily Book-in / Book-out Log is the only book-in/out section and
+    // the last page of the TAP form: one page holds 31 lines (one per day);
+    // more book-ins continue on further log pages so no line is lost.
+    const logRowsPerPage = 31;
+    final logPages = bi.isEmpty ? 1 : (bi.length / logRowsPerPage).ceil();
+    final tapPages = 2 + logPages;
     // The ENR Notice is part of the TAP: it is printed as its last page.
     final totalPages = tapPages + (enr != null ? 1 : 0);
 
@@ -394,12 +398,8 @@ abstract final class TapPdfBuilder {
     );
 
     // -------------------------------------------------------------------------
-    // PAGE 2: Header + PART 4 (4 rows) + PART 5 Weekly Renewal + PART 6 Closure
+    // PAGE 2: Header + PART 4 Weekly Renewal + PART 6 Closure
     // -------------------------------------------------------------------------
-    final firstFour = [
-      for (var i = 0; i < 4; i++) i < bi.length ? bi[i] : null,
-    ];
-
     doc.addPage(
       pw.Page(
         pageFormat: PdfPageFormat.a4,
@@ -414,14 +414,9 @@ abstract final class TapPdfBuilder {
               totalPages: totalPages,
               onlyTopHeader: true,
             ),
-            PdfFormShared.bookInTable(
-              firstFour,
-              'PART 4 · BOOK-IN / BOOK-OUT – photo of the block permit sent to the Permit Manager; book-out BEFORE the block end time – continued on the Daily Book-in / Book-out Log',
-            ),
-            pw.SizedBox(height: 4 * PdfPageFormat.mm),
             PdfFormShared.weeklyRenewalTable(
               permit,
-              5,
+              4,
               'routine works without cut line / slackness only – max 1 month',
             ),
             pw.SizedBox(height: 4 * PdfPageFormat.mm),
@@ -438,13 +433,13 @@ abstract final class TapPdfBuilder {
     );
 
     // -------------------------------------------------------------------------
-    // PAGE 3 (Optional): Daily Book-in / Book-out Log when > 4 book-ins
+    // LAST TAP PAGE(S): PART 5 Daily Book-in / Book-out Log
     // -------------------------------------------------------------------------
-    if (hasExtraLogPage) {
-      final remaining = bi.sublist(4);
-      final count = remaining.length > 31 ? remaining.length : 31;
-      final padded = [
-        for (var i = 0; i < count; i++) i < remaining.length ? remaining[i] : null,
+    for (var page = 0; page < logPages; page++) {
+      final from = page * logRowsPerPage;
+      final rows = [
+        for (var i = 0; i < logRowsPerPage; i++)
+          from + i < bi.length ? bi[from + i] : null,
       ];
       doc.addPage(
         pw.Page(
@@ -456,12 +451,13 @@ abstract final class TapPdfBuilder {
               ...PdfFormShared.sheetHeader(
                 permit: permit,
                 logos: logos,
-                pageNumber: 3,
+                pageNumber: 3 + page,
                 totalPages: totalPages,
               ),
               PdfFormShared.bookInTable(
-                padded,
-                'PART 4 (continued) · DAILY BOOK-IN / BOOK-OUT LOG – one line per day; TAP No. as above',
+                rows,
+                'PART 5 · DAILY BOOK-IN / BOOK-OUT LOG – one line per day; TAP No. as above',
+                note: kTapBookInInstructions,
               ),
             ],
           ),

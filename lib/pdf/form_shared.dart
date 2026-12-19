@@ -586,8 +586,13 @@ abstract final class PdfFormShared {
     );
   }
 
-  /// Book-in / Book-out table (`PART 4` and `PART 4 (continued)`).
-  static pw.Widget bookInTable(List<BookInRecord?> rows, String title) {
+  /// Book-in / Book-out table (TAP `PART 5` Daily Log). [note] is printed
+  /// under the title bar.
+  static pw.Widget bookInTable(
+    List<BookInRecord?> rows,
+    String title, {
+    String? note,
+  }) {
     const headers = [
       'Date',
       'Block post',
@@ -603,6 +608,7 @@ abstract final class PdfFormShared {
       crossAxisAlignment: pw.CrossAxisAlignment.stretch,
       children: [
         fullWidthBar(title),
+        if (note != null) fullWidthBar(note, light: true),
         pw.Table(
           border: pw.TableBorder.all(
             color: OfficialFormStyles.cellBorder,
@@ -716,7 +722,7 @@ abstract final class PdfFormShared {
     );
   }
 
-  /// Weekly Renewal table (TAP Part 5, GWP Part 4).
+  /// Weekly Renewal table (TAP Part 4, GWP Part 4).
   /// User decision: prints miniature drawn signature image + `#CODE`.
   static pw.Widget weeklyRenewalTable(
     Permit p,

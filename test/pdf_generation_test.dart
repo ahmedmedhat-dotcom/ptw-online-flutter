@@ -90,7 +90,7 @@ void main() {
     );
     expect(String.fromCharCodes(tapBytes.take(4)), '%PDF');
 
-    // 2. 3-page TAP (> 4 book-ins triggers Daily Book-in / Book-out Log page)
+    // 2. TAP with more book-ins on its Part 5 Daily Book-in / Book-out Log
     final tapManyBookins = tap.copyWith(
       bookins: [
         for (var i = 0; i < 6; i++)
@@ -204,7 +204,47 @@ void main() {
       allPermits: permits.where((p) => p.id != enr.id).toList(),
       logosOverride: testLogos,
     );
-    expect(pageCount(withoutEnr), 2);
-    expect(pageCount(withEnr), 3);
+    // Page 1 Parts 1-3, page 2 Part 4 + Part 6, page 3 Part 5 log, then ENR.
+    expect(pageCount(withoutEnr), 3);
+    expect(pageCount(withEnr), 4);
+  });
+
+  test('TAP Part 5 log keeps every book-in of an existing record', () async {
+    final permits = buildSamplePermits();
+    final tap = permits.firstWhere((p) => p.id == 's1');
+    // A record saved before the change: its JSON has the same bookins and
+    // renewals lists, so it reloads unchanged and prints in Part 5 / Part 4.
+    final reloaded = Permit.fromJson(tap.toJson());
+    expect(reloaded.bookins.length, tap.bookins.length);
+    expect(reloaded.renewals.length, tap.renewals.length);
+
+    int pageCount(Uint8List bytes) => RegExp(r'/Type\s*/Page(?![a-zA-Z])')
+        .allMatches(latin1.decode(bytes))
+        .length;
+    final others = permits.where((p) => p.tapId != tap.id).toList();
+    final many = reloaded.copyWith(
+      bookins: [
+        for (var i = 0; i < 40; i++)
+          BookInRecord(
+            id: 'bi_$i',
+            date: '2026-12-01',
+            blockPost: 'Block 12',
+            blockNo: 'BP-$i',
+            blockStart: '08:00',
+            blockEnd: '14:00',
+            workers: '10',
+            pic: 'A. Samir',
+            state: 'done',
+            clear: true,
+          ),
+      ],
+    );
+    final bytes = await PtwPdfService.buildPermitPdfBytes(
+      permit: many,
+      allPermits: others,
+      logosOverride: testLogos,
+    );
+    // 40 book-ins = 31 on the first log page + 9 on a second log page.
+    expect(pageCount(bytes), 4);
   });
 }

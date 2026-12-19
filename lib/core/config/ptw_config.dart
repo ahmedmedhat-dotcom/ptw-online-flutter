@@ -251,3 +251,9 @@ const String kWeeklyRenewalNote =
 
 const String kAppendix4TapNote =
     'Contract Agreement – Appendix 4, [4](d): max. 2 locations at 8 km/h and 2 locations at 30 km/h at the same time along the whole line (including de-interlocking); moveable 30 km/h slackness limited to 500 m for each side of track (one UP, one DOWN); line closure subject to ENR permission.';
+
+/// Instructions shown at the top of the TAP Part 5 Daily Book-in / Book-out
+/// Log (the only book-in/out section of the TAP), on screen and in the PDF.
+const kTapBookInInstructions =
+    'Send a photo of the ENR block permit to the Permit Manager at book-in. '
+    'Book-out must be done before the block end time.';
