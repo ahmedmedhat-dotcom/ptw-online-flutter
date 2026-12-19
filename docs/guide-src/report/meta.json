@@ -2,5 +2,15 @@
  "date_ar": "20 ديسمبر 2026",
  "date_en": "20 December 2026",
  "commit": "fb413d6",
- "env": "Flutter 3.50.2 (stable) · Node.js 26.14 · PGlite (Postgres) · macOS 27.2"
+ "env": "Flutter 3.50.2 (stable) · Node.js 26.14 · PGlite (Postgres) · macOS 27.2",
+ "live": {
+  "fcp": "~1.5 s",
+  "transfer": "~1.87 MB (gzip)",
+  "third_ar": "CanvasKit (محرك الرسم بتاع Flutter) وفونت Roboto واحد من Google (gstatic.com)",
+  "third_en": "CanvasKit (the Flutter drawing engine) and one Roboto font from Google (gstatic.com)",
+  "api_ar": "5 طلبات، كلها 200",
+  "api_en": "5 requests, all 200",
+  "note_ar": "اتقاس في متصفح على Mac، من بعد ما المستخدم كان داخل قبل كده. وقت أول ظهور بيختلف حسب الشبكة والـ cache، فرقم جيميناي (0.86s) ورقمنا (1.5s) الاتنين ممكنين. الـ 1.87 MB مابيشملوش ملفات CanvasKit اللي جاية من Google.",
+  "note_en": "Measured in a browser on a Mac, with a user already signed in. First paint depends on network and cache, so both the Gemini figure (0.86 s) and ours (1.5 s) are plausible. The 1.87 MB does not include the CanvasKit files served by Google."
+ }
 }

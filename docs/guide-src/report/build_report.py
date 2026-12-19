@@ -111,6 +111,75 @@ RESULT.update({n: ok for n, ok in backend})
 LATIN = re.compile(r'[A-Za-z0-9#][A-Za-z0-9#\-_./+:=&]*(?:[ ][A-Za-z0-9#][A-Za-z0-9#\-_./+:=&]*)*')
 
 
+def extra_sections(T, iso):
+    """Sections added from the Gemini readiness review: only what our test tables
+    do not already cover, each re-checked (live site measured, claims checked in code)."""
+    L = META['live']
+    ok, no, part = 'pass', 'fail', 'warn'
+    live_rows = [
+        (T('الموقع بيرد', 'Site responds'), 'HTTP 200 (GitHub Pages)', 'HTTP 200', ok),
+        (T('HTTPS إجباري (HSTS)', 'HTTPS enforced (HSTS)'), 'max-age=31556952', 'max-age=31556952', ok),
+        (T('أول ظهور للشاشة', 'First screen paint'), L['fcp'], '~0.86s', part),
+        (T('حجم التحميل من الموقع نفسه', 'Download from the site itself'), L['transfer'], '~1.90 MB', ok),
+        (T('ملفات من بره الموقع', 'Files from outside the site'), T(L['third_ar'], L['third_en']), T('صفر', 'zero'), no),
+        (T('أخطاء في الـ console', 'Console errors'), '0', '0', ok),
+        (T('طلبات السيرفر (Supabase)', 'Server requests (Supabase)'), T(L['api_ar'], L['api_en']), '—', ok),
+        (T('الـ CORS مقفول على الموقع بس', 'CORS limited to the site'), T('موقع غريب بياخد رد باسم موقعنا بس، فالمتصفح بيرفض', 'a foreign origin only gets our site in the reply, so the browser blocks it'), T('مقفول', 'restricted'), ok),
+    ]
+    sym = {ok: T('✔ متأكد', '✔ Confirmed'), part: T('≈ مختلف حسب الشبكة', '≈ Depends on network'), no: T('✖ غير دقيق', '✖ Not accurate')}
+    lrows = ''.join(f'<tr><td><b>{iso(E(a))}</b></td><td class="en">{iso(E(b))}</td><td class="en">{iso(E(c))}</td><td class="c {k}">{sym[k]}</td></tr>' for a, b, c, k in live_rows)
+
+    sec = [
+        (T('حسابات بدعوة بس', 'Invite-only accounts'), T('مفيش تسجيل مفتوح، والباسورد 12 حرف على الأقل، والدخول بـ PKCE.', 'No public sign-up, passwords of 12+ characters, PKCE sign-in flow.'), 'supabase/config.toml · lib/main.dart'),
+        (T('كل مشروع معزول', 'Each project isolated'), T('Row Level Security في Postgres: كل عضو يشوف مشروعه بس.', 'Postgres Row Level Security: members see only their project.'), 'supabase/migrations'),
+        (T('مفيش كتابة مباشرة من التطبيق', 'No direct writes from the app'), T('كل حفظ بيعدّي على ptw-commit اللي بيراجع الدور والخطوة والتوقيع.', 'Every save goes through ptw-commit, which checks role, step and signature.'), 'supabase/functions/ptw-commit'),
+        (T('#CODE وسجل مراجعة', '#CODE and audit trail'), T('السيرفر بيعمل كود 8 حروف hex بـ HMAC-SHA256 بمفتاح سري، والتوقيعات القديمة ماتتغيرش، وسجل المراجعة بيتضاف عليه بس.', 'The server makes an 8-hex-character HMAC-SHA256 code with a secret key; earlier signatures cannot change; the audit log is append-only.'), '_shared/policy.ts'),
+        (T('بوابة الـ ENR الخارجية', 'External ENR portal'), T('token عشوائي 256-bit، 7 أيام، مرة واحدة، متخزن hash، ولكل مرحلة لينكها.', 'Random 256-bit token, 7 days, single use, stored as a hash, one link per stage.'), 'enr-link'),
+        (T('حماية من الإساءة', 'Abuse controls'), T('حد طلبات لكل IP على اللينكات العامة، وحماية الـ CSV من formula injection.', 'Per-IP rate limit on public endpoints; CSV formula-injection protection.'), 'enr-link · verify-code · csv_exporter.dart'),
+        (T('مفيش أسرار في التطبيق', 'No secrets in the app'), T('مفتاح الـ service_role عمره ما بيوصل للتطبيق، والفونتات بتاعة التطبيق جوه الموقع نفسه.', 'The service_role key never reaches the app; the app\'s own fonts are bundled with the site.'), 'lib/main.dart (allowRuntimeFetching = false)'),
+    ]
+    srows = ''.join(f'<tr><td><b>{iso(E(a))}</b></td><td>{iso(E(b))}</td><td class="en small">{E(c)}</td></tr>' for a, b, c in sec)
+
+    road = [
+        (T('عالية', 'High'), T('تحميل CanvasKit من الموقع نفسه بدل Google', 'Serve CanvasKit from the site, not Google'), T('لو شبكة الموقع قافلة Google، التطبيق ممكن مايفتحش. الحل بناء الويب بـ --no-web-resources-cdn.', 'If a site network blocks Google, the app may not open. Fix: build the web app with --no-web-resources-cdn.'), T('جديد من الفحص ده', 'New from this check')),
+        (T('عالية', 'High'), T('حد طلبات لكل مستخدم على ptw-commit', 'Per-user rate limit on ptw-commit'), T('النهارده الحد موجود على اللينكات العامة بس.', 'Today the limit exists on public endpoints only.'), 'Gemini'),
+        (T('عالية', 'High'), T('Content-Security-Policy في web/index.html', 'Content-Security-Policy in web/index.html'), T('مش موجودة دلوقتي. بتقلل خطر XSS.', 'Not present today. Reduces XSS risk.'), 'Gemini'),
+        (T('عالية', 'High'), T('ربط Sentry', 'Connect Sentry'), T('مكان الربط جاهز (ErrorLog.remoteSink) بس مش متوصل بحساب.', 'The hook is ready (ErrorLog.remoteSink) but not connected to an account.'), 'Gemini'),
+        (T('متوسطة', 'Medium'), T('فحص أمني آلي (SonarQube)', 'Automated security scan (SonarQube)'), T('فحص للكود والأسرار مع كل نسخة.', 'Code and secret scan on every release.'), 'Gemini'),
+        (T('تشغيل', 'Ops'), T('توقيع رسمي للـ APK ونسخ احتياطي آلي', 'Official APK signing and automatic backups'), T('الـ APK متوقّع debug لحد دلوقتي، والنسخ الاحتياطي أسبوعي بـ supabase/backup.sh.', 'The APK is still debug-signed; backups are weekly with supabase/backup.sh.'), T('معروف قبل كده', 'Already known')),
+    ]
+    rrows = ''.join(f'<tr><td class="c">{E(a)}</td><td><b>{iso(E(b))}</b></td><td>{iso(E(c))}</td><td class="c small">{E(d)}</td></tr>' for a, b, c, d in road)
+
+    pts = [
+        T(f'مش prototype: {ok_all} اختبار آلي نجحوا كلهم، {n_fl} للتطبيق و{n_be} على داتابيز Postgres حقيقية.', f'Not just a prototype: {ok_all} automated tests all pass, {n_fl} for the app and {n_be} on a real Postgres database.'),
+        T('الأمان على السيرفر: الأدوار وأرقام التصاريح و#CODE بيتعملوا ويتراجعوا على السيرفر، ومعاهم سجل مراجعة مابيتمسحش.', 'Security on the server: roles, permit numbers and #CODE are made and checked on the server, with an audit log that is never erased.'),
+        T('شغل متزامن من غير ما حاجة تضيع: لو اتنين حفظوا في نفس الوقت، التاني بيترفض ويشوف آخر نسخة.', 'Safe with many users: if two people save at once, the second is refused and sees the latest copy.'),
+        T('شغال في الموقع حتى لو النت قطع: الـ book-in/out بيتحفظ ويتبعت بعدين، والموافقات محتاجة نت عشان الأمان.', 'Works on site when the signal drops: book-in/out is saved and sent later; approvals need a connection, for security.'),
+        T('طريق واضح للتشغيل الرسمي: الحاجات الباقية محددة في جدول الخطة.', 'A clear path to rollout: the remaining items are listed in the roadmap table.'),
+    ]
+    plist = ''.join(f'<li>{iso(E(x))}</li>' for x in pts)
+
+    return f'''
+<section class="page">
+  <h2>{T("مراجعة إضافية: تقرير جيميناي (Readiness Report)", "Additional review: the Gemini readiness report")}</h2>
+  <p>{T("تقرير جيميناي اعتمد على نفس الاختبارات الآلية بالظبط، وكانت وقتها 105 (70 للتطبيق و35 للسيرفر). دلوقتي بقوا " + str(n_all) + " بعد ما اتضاف اختبار Part 5 Log بتاع الـ TAP. فمفيش اختبارات آلية زيادة، والجداول اللي فوق وتحت مش هتتكرر هنا.", "The Gemini report used exactly the same automated tests, then 105 (70 app, 35 server). There are now " + str(n_all) + " after the TAP Part 5 Log test was added. So there are no extra automated tests, and the tables in this report are not repeated here.")}</p>
+  <p>{T("اللي زاد في تقرير جيميناي: فحص للموقع اللايف، وشرح لطبقات الأمان، وخطة قبل التشغيل. الأجزاء دي اتضافت هنا بعد ما اتراجعت: الموقع اتقاس من جديد يوم " + META["date_ar"] + "، وكل ادعاء أمان اتراجع في الكود.", "What the Gemini report adds: a live site check, the security layers, and a pre-rollout plan. They are added here after a re-check: the site was measured again on " + META["date_en"] + ", and each security claim was checked in the code.")}</p>
+  <h3>{T("فحص الموقع اللايف", "Live site check")}</h3>
+  <table class="areas"><thead><tr><th>{T("البند", "Item")}</th><th>{T("قياسنا", "Our measurement")}</th><th>{T("جيميناي", "Gemini")}</th><th class="c">{T("الحالة", "Status")}</th></tr></thead><tbody>{lrows}</tbody></table>
+  <p class="muted">{T(L["note_ar"], L["note_en"])}</p>
+  <h3>{T("نقاط للعرض في دقيقة", "One-minute talking points")}</h3>
+  <ol class="pts">{plist}</ol>
+</section>
+
+<section class="page">
+  <h2>{T("طبقات الأمان (اتراجعت في الكود)", "Security layers (checked in the code)")}</h2>
+  <table class="areas"><thead><tr><th>{T("الطبقة", "Layer")}</th><th>{T("بتعمل إيه", "What it does")}</th><th>{T("مكانها", "Where")}</th></tr></thead><tbody>{srows}</tbody></table>
+  <h3>{T("خطة قبل التشغيل الرسمي", "Plan before official rollout")}</h3>
+  <table class="areas"><thead><tr><th class="c">{T("الأولوية", "Priority")}</th><th>{T("المطلوب", "Action")}</th><th>{T("ليه", "Why")}</th><th class="c">{T("المصدر", "Source")}</th></tr></thead><tbody>{rrows}</tbody></table>
+</section>
+'''
+
+
 def build(lang):
     ar = lang == 'ar'
     X = AR if ar else EN
@@ -205,6 +274,8 @@ def build(lang):
   <p class="muted">{T("كل نقطة تحتها أسماء الاختبارات اللي بتثبتها، وكلها موجودة بالتفصيل في الجدول الكامل.", "Each point lists the tests that prove it; all of them are in the full table.")}</p>
   <div class="hls">{"".join(hl)}</div>
 </section>
+
+{extra_sections(T, iso)}
 
 <section class="page">
   <h2>{T("كل الاختبارات بالتفصيل", "Every test in detail")}</h2>

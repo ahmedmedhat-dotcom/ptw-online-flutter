@@ -25,7 +25,7 @@ flutter run -d chrome
 flutter run -d web-server --web-port 8080
 
 # Production builds (only when asked)
-flutter build web --release --base-href "/ptw-online-flutter/"
+flutter build web --release --no-web-resources-cdn --base-href "/ptw-online-flutter/"
 flutter build apk --release
 ```
 
