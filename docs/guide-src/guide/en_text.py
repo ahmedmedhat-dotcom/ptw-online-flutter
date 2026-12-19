@@ -2,11 +2,13 @@
 # English "what it proves" for every test (same keys as AR in build.py).
 EN = {
  'TAP PDF carries its ENR Notice as the last page':
-  'The TAP PDF prints its linked ENR Notice as the last page: 3 pages with an ENR, 2 without.',
+  'The TAP PDF prints its linked ENR Notice as the last page: 4 pages with an ENR, 3 without (page 1 Parts 1-3, page 2 Part 4 and Part 6, page 3 Part 5 Log).',
+ 'TAP Part 5 log keeps every book-in of an existing record':
+  'Saved TAP records open with no book-in or renewal lost; more than 31 book-ins continue on a second Log page.',
  'ENR Notice is part of its TAP, not a separate list entry':
-  'The ENR Notice is not listed on its own; it shows inside its TAP screen in the ENR Notice (Ifada) section.',
- 'Generates valid A4 PDFs for TAP (2 & 3 pages), GWP, SWAP, and ENR':
-  'Produces a valid official A4 PDF for every permit type (TAP with 2 and 3 pages, GWP, SWAP, ENR) with the correct page size.',
+  'The ENR Notice is not listed on its own and shows inside its TAP screen. The TAP screen has one book-in/out section only (Part 5 Log), after Part 4 Weekly renewal.',
+ 'Generates valid A4 PDFs for TAP, GWP, SWAP, and ENR':
+  'Builds an official A4 PDF for every permit type (TAP, GWP, SWAP, ENR) and checks the file is valid and the page size is right.',
  'PinHasher PBKDF2-HMAC-SHA256 matches published test vectors':
   'PIN hashing reproduces the published PBKDF2-HMAC-SHA256 test vectors, so the implementation is correct.',
  'PinHasher salted hash verifies the right PIN only and never repeats':
@@ -214,10 +216,6 @@ EN = {
 }
 
 FILE_EN = {
- 'TAP PDF carries its ENR Notice as the last page':
-  'The TAP PDF prints its linked ENR Notice as the last page: 3 pages with an ENR, 2 without.',
- 'ENR Notice is part of its TAP, not a separate list entry':
-  'The ENR Notice is not listed on its own; it shows inside its TAP screen in the ENR Notice (Ifada) section.',
  'security_test.dart': ('Security and data protection', 'PIN, lockout, ENR links, CSV protection and storage protection.'),
  'ptw_engine_test.dart': ('Domain rules', 'Engineering and operating rules: KP, clashes, 30 days, daily ENR, Cut line.'),
  'remote_backend_test.dart': ('Server mode (Supabase)', 'Sign-in, roles, versioned saves, offline queue, photos, automatic refresh.'),

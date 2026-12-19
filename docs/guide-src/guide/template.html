@@ -62,7 +62,7 @@
   <h1>دليل التطبيق وتقرير الاختبارات</h1>
   <div class="sub">نظام تصاريح العمل الإلكترونية (Permit To Work) لمشاريع السكك الحديدية: الشرح المعماري، وقواعد العمل، والأمان، والأداء، ونتيجة كل اختبار.</div>
   <div class="meta">
-    الإصدار: <span class="en">main @ 78885c4</span> &nbsp;·&nbsp; التاريخ: 19 ديسمبر 2026<br>
+    الإصدار: <span class="en">main @ fb413d6</span> &nbsp;·&nbsp; التاريخ: 20 ديسمبر 2026<br>
     الموقع: <span class="en">https://ahmedmedhat-dotcom.github.io/ptw-online-flutter/</span><br>
     كل البيانات المذكورة في الوثيقة دي بيانات تجريبية (Sample data).
   </div>
@@ -258,7 +258,7 @@
   <li><b>النشر:</b> GitHub Actions بيبني Flutter Web مع كل push وبينشره على GitHub Pages. متغيرات <code>SUPABASE_URL</code> و<code>SUPABASE_PUBLISHABLE_KEY</code> هي اللي بتشغّل وضع السيرفر.</li>
   <li><b>السيرفر:</b> الـ migrations (4) والـ functions (3) متنشرين بـ Supabase CLI. وإعدادات Auth متخزنة في <code>supabase/config.toml</code>.</li>
   <li><b>أوامر التحقق:</b> <code>flutter analyze</code> و<code>flutter test</code>، وللسيرفر <code>npm test</code> و<code>npm run typecheck</code>. الـ Backend tests بتشتغل على PGlite (Postgres حقيقي في الذاكرة) بالـ migrations نفسها، من غير Docker.</li>
-  <li><b>آخر نشر:</b> <code>78885c4</code>، ونتيجته success.</li>
+  <li><b>آخر نشر:</b> <code>fb413d6</code>، ونتيجته success.</li>
 </ul>
 
 <h2 class="pb">9. تقرير الاختبارات بالتفصيل</h2>
@@ -268,7 +268,7 @@
   <div class="kpi"><b>{{N_BE}}</b><span>Backend: <span class="en">npm test</span> (node:test + PGlite)</span></div>
   <div class="kpi good"><b>✔</b><span><span class="en">tsc</span> typecheck نجح</span></div>
 </div>
-<p><b>إزاي اتعملت:</b> الأرقام دي من تشغيل حقيقي للاختبارات وقت كتابة الوثيقة (19/12/2026) على آخر نسخة من الكود. اختبارات الـ Flutter بتشتغل على قواعد العمل والـ controller والتخزين والواجهة نفسها (widget tests). اختبارات الـ Backend بتشغّل كود الـ Edge Functions الحقيقي على داتابيز Postgres حقيقية فيها الـ migrations والـ RLS نفسهم، وبتجرب مستخدمين بأدوار مختلفة.</p>
+<p><b>إزاي اتعملت:</b> الأرقام دي من تشغيل حقيقي للاختبارات وقت كتابة الوثيقة (20/12/2026) على آخر نسخة من الكود. اختبارات الـ Flutter بتشتغل على قواعد العمل والـ controller والتخزين والواجهة نفسها (widget tests). اختبارات الـ Backend بتشغّل كود الـ Edge Functions الحقيقي على داتابيز Postgres حقيقية فيها الـ migrations والـ RLS نفسهم، وبتجرب مستخدمين بأدوار مختلفة.</p>
 <p class="muted">عمود "اسم الاختبار" بالإنجليزي زي ما هو في الكود، عشان أي حد يقدر يلاقيه.</p>
 
 <h3 style="font-size:13pt;margin-top:14px">أ) اختبارات التطبيق (Flutter) — {{N_FL}} اختبار</h3>
@@ -318,6 +318,7 @@
 <table>
   <thead><tr><th>Commit</th><th>الوصف</th></tr></thead>
   <tbody>
+    <tr><td class="en">fb413d6</td><td>فورم الـ TAP فيه قسم book-in/out واحد بس: Part 5 Daily Log في آخر صفحة، وWeekly Renewal بقت Part 4</td></tr>
     <tr><td class="en">78885c4</td><td>إفادة الـ ENR بقت جزء من الـ TAP: آخر صفحة في الـ PDF، وبتتدار من شاشة الـ TAP</td></tr>
     <tr><td class="en">c8195db</td><td>سكريبت نسخ احتياطي من غير Docker، وتأجيل خطة Pro</td></tr>
     <tr><td class="en">5c19c68</td><td>توثيق الصور على السيرفر والتحديث التلقائي</td></tr>

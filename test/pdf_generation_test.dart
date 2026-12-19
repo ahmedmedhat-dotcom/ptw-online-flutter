@@ -47,7 +47,7 @@ void main() {
     );
   });
 
-  test('Generates valid A4 PDFs for TAP (2 & 3 pages), GWP, SWAP, and ENR', () async {
+  test('Generates valid A4 PDFs for TAP, GWP, SWAP, and ENR', () async {
     final permits = buildSamplePermits();
 
     // 1. Standard 2-page TAP with hand signature, EHS notes + weekly renewal hand signature

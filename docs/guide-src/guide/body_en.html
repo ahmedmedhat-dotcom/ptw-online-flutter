@@ -4,7 +4,7 @@
   <h1>Application Guide and Test Report</h1>
   <div class="sub">Electronic Permit To Work system for railway projects: architecture, domain rules, security, performance, and the result of every test.</div>
   <div class="meta">
-    Version: <span class="en">main @ 78885c4</span> &nbsp;·&nbsp; Date: 19 December 2026<br>
+    Version: <span class="en">main @ fb413d6</span> &nbsp;·&nbsp; Date: 20 December 2026<br>
     Site: <span class="en">https://ahmedmedhat-dotcom.github.io/ptw-online-flutter/</span><br>
     All data shown in this document is sample data.
   </div>
@@ -200,7 +200,7 @@
   <li><b>Deploy:</b> GitHub Actions builds Flutter Web on every push and publishes to GitHub Pages. The <code>SUPABASE_URL</code> and <code>SUPABASE_PUBLISHABLE_KEY</code> variables switch on server mode.</li>
   <li><b>Server:</b> migrations (4) and functions (3) deployed with the Supabase CLI; Auth settings kept in <code>supabase/config.toml</code>.</li>
   <li><b>Verification commands:</b> <code>flutter analyze</code>, <code>flutter test</code>; server: <code>npm test</code>, <code>npm run typecheck</code>. Backend tests run on PGlite (real Postgres in memory) with the same migrations, no Docker needed.</li>
-  <li><b>Latest deploy:</b> <code>78885c4</code>, result: success.</li>
+  <li><b>Latest deploy:</b> <code>fb413d6</code>, result: success.</li>
 </ul>
 
 <h2 class="pb">9. Detailed test report</h2>
@@ -210,7 +210,7 @@
   <div class="kpi"><b>{{N_BE}}</b><span>Backend: <span class="en">npm test</span> (node:test + PGlite)</span></div>
   <div class="kpi good"><b>✔</b><span><span class="en">tsc</span> typecheck passed</span></div>
 </div>
-<p><b>Method:</b> these numbers come from a real run of the test suites on the latest code (19 December 2026). Flutter tests exercise the domain rules, the controller, storage and the UI itself (widget tests). Backend tests run the real Edge Function code against a real Postgres database with the same migrations and RLS, using users with different roles.</p>
+<p><b>Method:</b> these numbers come from a real run of the test suites on the latest code (20 December 2026). Flutter tests exercise the domain rules, the controller, storage and the UI itself (widget tests). Backend tests run the real Edge Function code against a real Postgres database with the same migrations and RLS, using users with different roles.</p>
 
 <h3 style="font-size:13pt;margin-top:14px">A) Application tests (Flutter) — {{N_FL}} tests</h3>
 {{FLUTTER_TABLES}}
@@ -259,6 +259,7 @@
 <table>
   <thead><tr><th>Commit</th><th>Description</th></tr></thead>
   <tbody>
+    <tr><td class="en">fb413d6</td><td>TAP form has one book-in/out section: Part 5 Daily Log on the last page; Weekly Renewal is now Part 4</td></tr>
     <tr><td class="en">78885c4</td><td>ENR Notice (Ifada) is part of its TAP: last page of the TAP PDF, handled inside the TAP screen</td></tr>
     <tr><td class="en">c8195db</td><td>Weekly backup script without Docker; Pro plan postponed</td></tr>
     <tr><td class="en">5c19c68</td><td>Docs: server photo storage and automatic refresh</td></tr>

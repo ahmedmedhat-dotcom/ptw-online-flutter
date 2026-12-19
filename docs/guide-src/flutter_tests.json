@@ -1,11 +1,15 @@
 {
  "pdf_generation_test.dart": [
   [
-   "Generates valid A4 PDFs for TAP (2 & 3 pages), GWP, SWAP, and ENR",
+   "Generates valid A4 PDFs for TAP, GWP, SWAP, and ENR",
    "success"
   ],
   [
    "TAP PDF carries its ENR Notice as the last page",
+   "success"
+  ],
+  [
+   "TAP Part 5 log keeps every book-in of an existing record",
    "success"
   ]
  ],
@@ -161,6 +165,20 @@
    "success"
   ]
  ],
+ "app_smoke_test.dart": [
+  [
+   "App renders cleanly on desktop (1280x800) and switches tabs",
+   "success"
+  ],
+  [
+   "ENR Notice is part of its TAP, not a separate list entry",
+   "success"
+  ],
+  [
+   "App renders cleanly on mobile (390x844)",
+   "success"
+  ]
+ ],
  "remote_backend_test.dart": [
   [
    "not signed in: sign-in screen, no permits",
@@ -232,20 +250,6 @@
   ],
   [
    "user-facing messages for refused actions",
-   "success"
-  ]
- ],
- "app_smoke_test.dart": [
-  [
-   "App renders cleanly on desktop (1280x800) and switches tabs",
-   "success"
-  ],
-  [
-   "ENR Notice is part of its TAP, not a separate list entry",
-   "success"
-  ],
-  [
-   "App renders cleanly on mobile (390x844)",
    "success"
   ]
  ],

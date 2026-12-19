@@ -13,12 +13,14 @@ E = html.escape
 # Arabic explanation of every test (what it proves).
 AR = {
  'TAP PDF carries its ENR Notice as the last page':
-  'الـ PDF بتاع الـ TAP بيطبع إفادة الـ ENR المرتبطة بيه كآخر صفحة: 3 صفحات لو فيه ENR، و2 لو مفيش.',
+  'الـ PDF بتاع الـ TAP بيطبع إفادة الـ ENR المرتبطة بيه كآخر صفحة: 4 صفحات لو فيه ENR، و3 لو مفيش (صفحة 1 لـ Parts 1-3، صفحة 2 لـ Part 4 وPart 6، صفحة 3 لـ Part 5 Log).',
+ 'TAP Part 5 log keeps every book-in of an existing record':
+  'التصاريح القديمة المتسجلة بتفتح من غير ما أي book-in أو renewal يضيع، ولو الـ book-ins أكتر من 31 بتكمّل على صفحة Log تانية.',
  'ENR Notice is part of its TAP, not a separate list entry':
-  'الإفادة مش بتظهر لوحدها في قائمة التصاريح، وبتظهر جوه شاشة الـ TAP بتاعها في قسم ENR Notice (Ifada).',
+  'الإفادة مش بتظهر لوحدها في قائمة التصاريح، وبتظهر جوه شاشة الـ TAP بتاعها. وكمان شاشة الـ TAP فيها قسم book-in/out واحد بس (Part 5 Log) بييجي بعد Part 4 Weekly renewal.',
  # pdf
- 'Generates valid A4 PDFs for TAP (2 & 3 pages), GWP, SWAP, and ENR':
-  'بيطلّع PDF رسمي A4 لكل نوع تصريح (TAP بصفحتين وتلاتة، وGWP وSWAP وENR)، ويتأكد إن الملف سليم ومقاس الصفحة صح.',
+ 'Generates valid A4 PDFs for TAP, GWP, SWAP, and ENR':
+  'بيطلّع PDF رسمي A4 لكل نوع تصريح (TAP وGWP وSWAP وENR)، ويتأكد إن الملف سليم ومقاس الصفحة صح.',
  # security
  'PinHasher PBKDF2-HMAC-SHA256 matches published test vectors':
   'تشفير الـ PIN بيدي نفس النتايج الرسمية المنشورة لخوارزمية PBKDF2-HMAC-SHA256، يعني التطبيق مظبوط.',

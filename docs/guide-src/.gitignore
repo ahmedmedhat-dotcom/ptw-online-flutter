@@ -2,3 +2,5 @@ guide/guide.html
 guide/guide_en.html
 *.pdf
 __pycache__/
+report/report_ar.html
+report/report_en.html
