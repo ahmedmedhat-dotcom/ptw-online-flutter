@@ -1,7 +1,8 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text, TextField;
 
+import '../../core/i18n/tr_widgets.dart';
 import '../../core/utils/kp_parser.dart';
 import '../../data/models/permit_models.dart';
 import '../../domain/ptw_engine.dart';
@@ -44,7 +45,8 @@ class _LiveBlockCountdownBannerState extends State<LiveBlockCountdownBanner> {
     final bi = PtwEngine.activeBookIn(widget.permit);
     final activeBi = (bi != null && bi.state == 'in') ? bi : null;
     final activeDw = widget.permit.dailyWindows
-        .where((w) => w.status == 'active')
+        // Booked out (handback time set): the PM only has to record it.
+        .where((w) => w.status == 'active' && w.handbackTime.isEmpty)
         .firstOrNull;
 
     if (activeBi == null && activeDw == null) {

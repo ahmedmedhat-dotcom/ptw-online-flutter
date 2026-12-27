@@ -28,6 +28,8 @@ function req(who, body, extra = {}) {
 const role = (who) => USERS[who][3][0][1];
 const name = (who) => USERS[who][1];
 const sig = (who, t) => ({ n: name(who), r: role(who), t });
+const fresh = (who, t) => ({ ...sig(who, t), img: SIGNATURE, hand: true });
+const DATES = { dateFrom: '2026-12-20', dateTo: '2026-12-27', timeFrom: '08:00', timeTo: '16:00' };
 const log = (who, t, w) => ({ t, r: role(who), n: name(who), w });
 
 async function save(who, permits, now = Date.now()) {
@@ -61,36 +63,34 @@ before(async () => {
   db = pgliteDb(pg, tokens);
 });
 
-test('GWP: request -> PIC -> EHS -> PM issue, server numbers and #CODEs', async () => {
+test('GWP: PIC request -> EHS -> PM issue, server numbers and #CODEs', async () => {
   const p = {
-    id: 'gwp0000001', project: 'CL1', type: 'GWP', status: 'pic',
-    f: { company: 'ALSTOM', workFor: 'ALSTOM', desc: 'Sample cable pulling' },
-    sig: { req: { ...sig('req', 1), v: 'FAKE01' } }, bookins: [], renewals: [], log: [log('req', 1, 'Request submitted')],
+    id: 'gwp0000001', project: 'CL1', type: 'GWP', status: 'ehs',
+    f: { company: 'ALSTOM', workFor: 'ALSTOM', desc: 'Sample cable pulling', ...DATES },
+    sig: { req: { ...sig('pic', 1), v: 'FAKE01' }, pic: sig('pic', 1) }, bookins: [], renewals: [], log: [log('pic', 1, 'Request submitted')],
   };
-  let r = await save('req', [p]);
+  let r = await save('pic', [p]);
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(store[p.id].version, 1);
   assert.equal(store[p.id].permit.number, undefined);
   assert.match(store[p.id].permit.sig.req.v, /^[0-9A-F]{8}$/, 'server replaces the client #CODE');
 
-  let n = cur(p.id);
-  n.status = 'ehs'; n.sig.pic = sig('pic', 2); n.log.push(log('pic', 2, 'Checked by PIC'));
-  assert.equal((await save('pic', [n])).status, 200);
+  assert.match(store[p.id].permit.sig.pic.v, /^[0-9A-F]{8}$/);
 
-  n = cur(p.id);
+  let n = cur(p.id);
   n.status = 'pm'; n.sig.ehs = sig('ehs', 3);
   assert.equal((await save('ehs', [n])).status, 200);
 
   n = cur(p.id);
-  n.status = 'open'; n.number = 'CL1-GWP-9999'; n.sig.pm = sig('pmp', 4);
+  n.status = 'open'; n.number = 'CL1-GWP-9999'; n.sig.pm = fresh('pmp', 4);
   r = await save('pmp', [n]);
   assert.equal(r.status, 403, 'GWP for ALSTOM is issued by PMA, not PMP');
 
-  n.sig.pm = sig('pma', 4);
+  n.sig.pm = fresh('pma', 4);
   r = await save('pma', [n]);
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(store[p.id].permit.number, 'CL1-GWP-0001', 'server number, client value ignored');
-  assert.equal(store[p.id].version, 4);
+  assert.equal(store[p.id].version, 3);
 });
 
 test('wrong role, missing membership, missing token, stale version', async () => {
@@ -102,7 +102,7 @@ test('wrong role, missing membership, missing token, stale version', async () =>
 
   // Claiming a role the account does not hold.
   const claim = await handleCommit(db, req('pic', {
-    project: 'CL1', role: 'PMA', op: 'save', permits: [{ permit: p, version: 4 }],
+    project: 'CL1', role: 'PMA', op: 'save', permits: [{ permit: p, version: 3 }],
   }));
   assert.equal(claim.status, 403);
   assert.match(claim.body.error, /no PMA role/);
@@ -121,17 +121,16 @@ test('wrong role, missing membership, missing token, stale version', async () =>
 
 test('TAP + two-stage external ENR, then issue', async () => {
   const tap = {
-    id: 'tap0000001', project: 'CL1', type: 'TAP', status: 'pic',
-    f: { company: 'RME', enrReq: 'Cut line', track: 'UP' },
-    sig: { req: sig('req', 10) }, bookins: [], renewals: [], log: [],
+    id: 'tap0000001', project: 'CL1', type: 'TAP', status: 'ehs',
+    f: { company: 'RME', enrReq: 'Cut line', track: 'UP', line: 'Sample line', kpFrom: '12+000', kpTo: '13+000', ...DATES,
+      workersPhotos: ['data:image/jpeg;base64,' + 'W'.repeat(3000)] },
+    sig: { req: sig('pic', 10), pic: sig('pic', 10) }, bookins: [], renewals: [], log: [],
   };
-  assert.equal((await save('req', [tap])).status, 200);
-  let n = cur(tap.id); n.status = 'ehs'; n.sig.pic = sig('pic', 11);
-  assert.equal((await save('pic', [n])).status, 200);
-  n = cur(tap.id); n.status = 'pm'; n.sig.ehs = sig('ehs', 12);
+  assert.equal((await save('pic', [tap])).status, 200);
+  let n = cur(tap.id); n.status = 'pm'; n.sig.ehs = sig('ehs', 12);
   assert.equal((await save('ehs', [n])).status, 200);
 
-  n = cur(tap.id); n.status = 'open'; n.sig.pm = sig('pmp', 13);
+  n = cur(tap.id); n.status = 'open'; n.dailyWindows = [{ id: 'w1', date: '2026-12-21', ps: '08:00', pe: '14:00', st: 'planned' }]; n.sig.pm = fresh('pmp', 13);
   const early = await save('pmp', [n]);
   assert.equal(early.status, 403);
   assert.match(early.body.error, /Master ENR/);
@@ -167,6 +166,7 @@ test('TAP + two-stage external ENR, then issue', async () => {
   assert.equal(r.status, 200);
   assert.equal(r.body.state, 'valid');
   assert.equal(r.body.enr.log, undefined, 'no internal log in public view');
+  assert.ok(!/workersPhotos|WWWW/.test(JSON.stringify(r.body)), 'no attached photos in public view');
   assert.equal((await link('GET', { no, stage: 1, token: t1 }, '10.0.0.9', Date.now() + LINK_TTL_MS + 1)).status, 410);
 
   // Stage 2 not usable yet.
@@ -214,7 +214,7 @@ test('TAP + two-stage external ENR, then issue', async () => {
   assert.equal(bad.body.valid, false);
 
   // Now the TAP can be issued.
-  n = cur(tap.id); n.status = 'open'; n.sig.pm = sig('pmp', 20);
+  n = cur(tap.id); n.status = 'open'; n.dailyWindows = [{ id: 'w1', date: '2026-12-21', ps: '08:00', pe: '14:00', st: 'planned' }]; n.sig.pm = fresh('pmp', 20);
   r = await save('pmp', [n]);
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.equal(store[tap.id].permit.number, 'CL1-TAP-0001');
@@ -243,11 +243,11 @@ test('photos and drawings are stored once, outside the permit', async () => {
   const photo = 'data:image/jpeg;base64,' + 'B'.repeat(5000);
   const drawing = 'data:image/png;base64,' + 'C'.repeat(3000);
   const p = {
-    id: 'gwpimg0001', project: 'CL1', type: 'GWP', status: 'pic',
-    f: { company: 'ALSTOM', workFor: 'ALSTOM', desc: 'Sample photo test', photos: [photo] },
-    sig: { req: { ...sig('req', 40), img: drawing } }, bookins: [], renewals: [], log: [log('req', 40, 'Request submitted')],
+    id: 'gwpimg0001', project: 'CL1', type: 'GWP', status: 'ehs',
+    f: { company: 'ALSTOM', workFor: 'ALSTOM', desc: 'Sample photo test', photos: [photo], ...DATES },
+    sig: { req: { ...sig('pic', 40), img: drawing }, pic: { ...sig('pic', 40), img: drawing } }, bookins: [], renewals: [], log: [log('pic', 40, 'Request submitted')],
   };
-  let r = await save('req', [p]);
+  let r = await save('pic', [p]);
   assert.equal(r.status, 200, JSON.stringify(r.body));
   const stored = store[p.id].permit;
   assert.match(stored.f.photos[0], /^ptwimg:[0-9a-f]{64}$/);
@@ -257,15 +257,15 @@ test('photos and drawings are stored once, outside the permit', async () => {
   assert.deepEqual(await db.images('CL1', [hash]), { [hash]: photo });
   assert.equal((await db.images('CL2', [hash]))[hash], undefined, 'images are per project');
 
-  // The PIC sends the references back (no re-upload); the server accepts them.
+  // EHS sends the references back (no re-upload); the server accepts them.
   let n = cur(p.id);
-  n.status = 'ehs'; n.sig.pic = sig('pic', 41);
-  r = await save('pic', [n]);
+  n.status = 'pm'; n.sig.ehs = sig('ehs', 41);
+  r = await save('ehs', [n]);
   assert.equal(r.status, 200, JSON.stringify(r.body));
 
   // A reference to an image the project does not have is refused.
   const ghost = { ...structuredClone(p), id: 'gwpimg0002', f: { ...p.f, photos: ['ptwimg:' + 'f'.repeat(64)] } };
-  r = await save('req', [ghost]);
+  r = await save('pic', [ghost]);
   assert.equal(r.status, 409);
   assert.match(r.body.error, /missing on the server/);
 

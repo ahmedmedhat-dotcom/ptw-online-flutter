@@ -42,8 +42,8 @@ export function pgliteDb(pg, tokens) {
     async permits(ids) {
       return ids.length ? q(`select ${cols} from public.permits where id = any($1::text[])`, [ids]) : [];
     },
-    async approvedEnrFor(tapId) {
-      return (await q(`select 1 from public.permits where tap_id = $1 and type = 'ENR' and status = 'approved'`, [tapId])).length > 0;
+    async approvedEnrsFor(tapId) {
+      return (await q(`select data from public.permits where tap_id = $1 and type = 'ENR' and status = 'approved'`, [tapId])).map((r) => r.data);
     },
     async nextNumber(project, type) {
       return (await service('select public.next_permit_number($1, $2) as n', [project, type]))[0].n;

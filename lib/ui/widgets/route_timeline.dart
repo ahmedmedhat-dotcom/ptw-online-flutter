@@ -1,5 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text, TextField;
 
+import '../../core/i18n/tr_widgets.dart';
 import '../../core/utils/kp_parser.dart';
 import '../../domain/ptw_engine.dart';
 import '../../theme/alstom_brand_theme.dart';

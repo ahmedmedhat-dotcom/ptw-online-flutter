@@ -6,17 +6,21 @@ import 'package:image_picker/image_picker.dart';
 import '../logging/error_log.dart';
 
 /// Cross-platform image picker & base64 data-URL helper.
-/// Resizes images to max 900px and JPEG quality 65 (matching `photo()` in prototype).
+/// Resizes images to max 900px (documents: [documentSide]) and JPEG quality 65 (matching `photo()` in prototype).
 abstract final class PtwImageHelper {
   static final ImagePicker _picker = ImagePicker();
 
+  /// A photographed page of text must stay readable when printed on A4.
+  static const double documentSide = 1600;
+
   static Future<String?> pickAndEncodeImage({
     ImageSource source = ImageSource.gallery,
+    double maxSide = 900,
   }) async {
     final file = await _picker.pickImage(
       source: source,
-      maxWidth: 900,
-      maxHeight: 900,
+      maxWidth: maxSide,
+      maxHeight: maxSide,
       imageQuality: 65,
     );
     if (file == null) return null;

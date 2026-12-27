@@ -8,11 +8,12 @@ import {
 
 const clone = (x) => structuredClone(x);
 const sig = (n, r, t) => ({ n, r, t, result: 'Approved', why: '' });
+const fresh = (n, r, t) => ({ ...sig(n, r, t), img: 'data:image/png;base64,AAAA', hand: true });
 
 function gwp(extra = {}) {
   return {
     id: 'permit0001', project: 'CL1', type: 'GWP', status: 'pic',
-    f: { company: 'ALSTOM', workFor: 'ALSTOM', title: 'Sample work' },
+    f: { company: 'ALSTOM', workFor: 'ALSTOM', title: 'Sample work', dateFrom: '2026-12-20', dateTo: '2026-12-27', timeFrom: '08:00', timeTo: '16:00' },
     sig: { req: sig('Sample Requester', 'REQ', 1) },
     bookins: [], renewals: [], log: [],
     ...extra,
@@ -25,22 +26,28 @@ test('pmOf / needsEnr mirror the app engine', () => {
   assert.equal(pmOf(gwp({ f: { company: 'RME' } })), 'PMP');
   assert.equal(pmOf(gwp({ f: { company: 'Subcontractor', workFor: 'ALSTOM' } })), 'PMA');
   assert.equal(pmOf({ ...gwp(), type: 'SWAP', f: { host: 'RME' } }), 'PMP');
-  assert.equal(pmOf({ ...gwp(), type: 'TAP' }), 'PMP');
+  assert.equal(pmOf({ ...gwp(), type: 'TAP' }), 'PMA');
+  assert.equal(pmOf({ ...gwp(), type: 'TAP', f: { company: 'RME' } }), 'PMP');
   assert.equal(needsEnr({ ...gwp(), type: 'TAP', f: { enrReq: 'Cut line' } }), true);
   assert.equal(needsEnr({ ...gwp(), type: 'TAP', f: { enrReq: 'None' } }), false);
 });
 
-test('only REQ creates, at status pic, without a number', () => {
-  const p = gwp();
-  assert.equal(checkChange({ old: null, next: p, actor: actor('REQ', 'Sample Requester') }).ok, true);
-  assert.equal(checkChange({ old: null, next: p, actor: actor('PIC', 'Sample Requester') }).ok, false);
-  assert.equal(checkChange({ old: null, next: { ...p, status: 'open' }, actor: actor('REQ', 'Sample Requester') }).ok, false);
-  assert.equal(checkChange({ old: null, next: { ...p, number: 'CL1-GWP-0099' }, actor: actor('REQ', 'Sample Requester') }).ok, false);
+const requested = (extra = {}) => gwp({
+  status: 'ehs', sig: { req: sig('Sample PIC', 'PIC', 1), pic: sig('Sample PIC', 'PIC', 1) }, ...extra,
+});
+
+test('only the PIC creates, sent to EHS, without a number', () => {
+  const p = requested();
+  const pic = actor('PIC', 'Sample PIC');
+  assert.equal(checkChange({ old: null, next: p, actor: pic }).ok, true);
+  assert.equal(checkChange({ old: null, next: p, actor: actor('REQ', 'Sample PIC') }).ok, false);
+  assert.equal(checkChange({ old: null, next: { ...p, status: 'open' }, actor: pic }).ok, false);
+  assert.equal(checkChange({ old: null, next: { ...p, number: 'CL1-GWP-0099' }, actor: pic }).ok, false);
 });
 
 test('signature must belong to the signed-in actor', () => {
-  const p = gwp({ sig: { req: sig('Someone Else', 'REQ', 1) } });
-  const r = checkChange({ old: null, next: p, actor: actor('REQ', 'Sample Requester') });
+  const p = requested({ sig: { req: sig('Someone Else', 'PIC', 1), pic: sig('Sample PIC', 'PIC', 1) } });
+  const r = checkChange({ old: null, next: p, actor: actor('PIC', 'Sample PIC') });
   assert.equal(r.ok, false);
   assert.match(r.error, /must be signed by/);
 });
@@ -62,15 +69,18 @@ test('issue: only the right PM, number assigned by server, ENR required for TAP'
   const old = gwp({ status: 'pm' });
   const next = clone(old);
   next.status = 'open';
-  next.sig.pm = sig('Sample PM', 'PMA', 5);
+  next.sig.pm = fresh('Sample PM', 'PMA', 5);
   const ok = checkChange({ old, next, actor: actor('PMA', 'Sample PM') });
   assert.equal(ok.ok, true);
   assert.equal(ok.assignNumber, true);
   assert.equal(ok.newSignatures.length, 1);
   assert.equal(checkChange({ old, next, actor: actor('PMP', 'Sample PM') }).ok, false);
 
-  const tapOld = { ...gwp({ status: 'pm' }), type: 'TAP', f: { enrReq: 'Cut line' } };
-  const tapNext = { ...clone(tapOld), status: 'open', sig: { ...tapOld.sig, pm: sig('Sample PM', 'PMP', 5) } };
+  const tapOld = { ...gwp({ status: 'pm' }), type: 'TAP', f: { enrReq: 'Cut line', dateFrom: '2026-12-20', dateTo: '2026-12-27' } };
+  const tapNext = {
+    ...clone(tapOld), status: 'open', sig: { ...tapOld.sig, pm: fresh('Sample PM', 'PMP', 5) },
+    dailyWindows: [{ id: 'w1', date: '2026-12-21', st: 'planned' }],
+  };
   assert.match(checkChange({ old: tapOld, next: tapNext, actor: actor('PMP', 'Sample PM') }).error, /Master ENR/);
   assert.equal(checkChange({ old: tapOld, next: tapNext, actor: actor('PMP', 'Sample PM'), enrApproved: true }).ok, true);
 });
@@ -84,15 +94,16 @@ test('form fields locked outside resubmit; conditions editable on closure reques
   const closing = clone(old);
   closing.status = 'closing';
   closing.f.cond = [{ area: 'A', ok: true }];
-  closing.closure = { pic: sig('Sample PIC', 'PIC', 9) };
+  closing.closure = sig('Sample PIC', 'PIC', 9);
   assert.equal(checkChange({ old, next: closing, actor: actor('PIC', 'Sample PIC') }).ok, true);
 
   const rej = gwp({ status: 'rejected', rej: sig('Sample PIC', 'PIC', 3) });
   const resub = clone(rej);
-  resub.status = 'pic';
+  resub.status = 'ehs';
   resub.f.title = 'Fixed scope';
-  resub.sig.req = sig('Sample Requester', 'REQ', 4);
-  assert.equal(checkChange({ old: rej, next: resub, actor: actor('REQ', 'Sample Requester') }).ok, true);
+  resub.sig.req = sig('Sample PIC', 'PIC', 4);
+  resub.sig.pic = sig('Sample PIC', 'PIC', 4);
+  assert.equal(checkChange({ old: rej, next: resub, actor: actor('PIC', 'Sample PIC') }).ok, true);
 });
 
 test('existing signatures cannot be removed or altered', () => {

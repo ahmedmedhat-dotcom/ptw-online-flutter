@@ -71,8 +71,9 @@ ProjectCode projectFromPrefix(String? prefix) {
 
 /// Roles matching `ROLES` in `01_App/index.html`.
 enum PtwRole {
+  /// Kept for signatures made before the PIC became the requester.
   req('REQ', 'Requester'),
-  pic('PIC', 'PIC · Checker'),
+  pic('PIC', 'PIC · Requester'),
   ehs('EHS', 'EHS · Validator'),
   host('HOST', 'Host (area owner)'),
   pma('PMA', 'Permit Manager · ALSTOM'),
@@ -81,6 +82,15 @@ enum PtwRole {
   const PtwRole(this.code, this.label);
   final String code;
   final String label;
+
+  /// Roles a user can act as.
+  static List<PtwRole> get active =>
+      values.where((r) => r != PtwRole.req).toList();
+
+  /// The role to start with; an account that only has the old Requester role
+  /// can still read.
+  static PtwRole firstOf(Set<PtwRole> allowed) =>
+      active.where(allowed.contains).firstOrNull ?? PtwRole.req;
 
   static PtwRole fromCode(String? code) {
     return PtwRole.values.firstWhere(
@@ -151,7 +161,7 @@ const Map<String, StatusMeta> kPermitStatuses = {
   'closing': StatusMeta('Closure requested', StatusKind.wait),
   'closed': StatusMeta('Closed', StatusKind.neutral),
   'cancelled': StatusMeta('Cancelled', StatusKind.bad),
-  'rejected': StatusMeta('Returned to requester', StatusKind.bad),
+  'rejected': StatusMeta('Returned to PIC', StatusKind.bad),
   'enr-sent': StatusMeta('Sent to ENR resident engineer', StatusKind.wait),
   'enr-endorsed': StatusMeta('Endorsed · waiting track engineering', StatusKind.wait),
   'approved': StatusMeta('Approved by ENR', StatusKind.open),

@@ -4,7 +4,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:alstom_ptw_online/core/config/ptw_config.dart';
+import 'package:alstom_ptw_online/core/utils/kp_parser.dart';
+import 'package:alstom_ptw_online/data/models/permit_models.dart';
+import 'package:alstom_ptw_online/data/repositories/local_permit_repository.dart';
 import 'package:alstom_ptw_online/main.dart';
+import 'package:alstom_ptw_online/state/ptw_controller.dart';
 
 void main() {
   setUp(() {
@@ -98,5 +103,121 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('New request · CL1'), findsOneWidget);
     expect(find.text('Track Access Permit'), findsOneWidget);
+  });
+
+  testWidgets('Suspended with people inside: book-out is offered; a confirmed '
+      'window can be withdrawn', (tester) async {
+    tester.view.physicalSize = const Size(1280, 4000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final now = DateTime.now();
+    final today = PtwFormatters.isoDate(now);
+    Permit tap(String id, String status, String window, String? bookIn) =>
+        Permit(
+          id: id,
+          project: ProjectCode.cl1,
+          type: PermitType.tap,
+          number: 'CL1-TAP-$id',
+          status: status,
+          openedAt: now.millisecondsSinceEpoch,
+          updated: 0,
+          signatures: const {},
+          fields: {
+            'enrReq': 'Cut line',
+            'track': 'UP',
+            'dateFrom': today,
+            'dateTo': today,
+          },
+          dailyWindows: [
+            DailyEnrWindow(
+              id: 'w',
+              date: today,
+              plannedStart: '00:00',
+              plannedEnd: '23:59',
+              requestType: 'Cut line',
+              status: window,
+            ),
+          ],
+          bookins: [
+            if (bookIn != null)
+              BookInRecord(
+                id: 'b',
+                date: today,
+                blockPost: '',
+                blockNo: '',
+                blockStart: '00:00',
+                blockEnd: '23:59',
+                workers: '2',
+                pic: 'Sample PIC',
+                state: bookIn,
+                dailyWindowId: 'w',
+              ),
+          ],
+        );
+    await tester.runAsync(() => LocalPermitRepository().savePermits([
+          tap('9001', 'suspended', 'active', 'in'),
+          tap('9002', 'open', 'confirmed', null),
+        ]));
+    await tester.pumpWidget(const ProviderScope(child: AlstomPtwOnlineApp()));
+    await tester.runAsync(() => GoogleFonts.pendingFonts());
+    await tester.pumpAndSettle();
+    final ctrl = ProviderScope.containerOf(
+      tester.element(find.byType(AlstomPtwOnlineApp)),
+    ).read(ptwControllerProvider.notifier);
+
+    ctrl
+      ..setRole(PtwRole.pic)
+      ..selectPermit('9001', switchToPermitsIfNeeded: true);
+    await tester.pumpAndSettle();
+    expect(find.text('Book out · Part 5 log'), findsOneWidget);
+
+    ctrl
+      ..setRole(PtwRole.pmp)
+      ..selectPermit('9002');
+    await tester.pumpAndSettle();
+    expect(find.text('Cancelled by ENR'), findsOneWidget);
+    expect(find.text('Confirm'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('New request: PIC name and phone, daily time up to 12 hours',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 6000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const ProviderScope(child: AlstomPtwOnlineApp()));
+    await tester.runAsync(() => GoogleFonts.pendingFonts());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('New request').first);
+    await tester.pumpAndSettle();
+
+    Finder field(String label) => find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.labelText == label);
+    TextField at(String label) => tester.widget<TextField>(field(label));
+    expect(field('PIC name *'), findsOneWidget);
+    expect(field('PIC phone *'), findsOneWidget);
+    expect(find.textContaining('Requester (name'), findsNothing);
+
+    Future<void> times(String a, String b) async {
+      at('Daily time from *').controller!.text = a;
+      at('Daily time to *').controller!.text = b;
+      await tester.enterText(field('PIC phone *'), a);
+      ProviderScope.containerOf(tester.element(field('PIC name *')))
+          .read(ptwControllerProvider.notifier)
+          .setSearchQuery(a + b); // rebuilds the form
+      await tester.pumpAndSettle();
+    }
+
+    expect(find.text('Add photo'), findsOneWidget); // workers list
+    await tester.ensureVisible(find.text('Hot work'));
+    await tester.tap(find.text('Hot work'));
+    await tester.pumpAndSettle();
+    expect(find.text('Add photo'), findsNWidgets(2));
+
+    await times('08:00', '08:00');
+    expect(find.textContaining('now 24 h'), findsOneWidget);
+    await times('20:00', '08:00');
+    expect(find.text('12 h a day'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

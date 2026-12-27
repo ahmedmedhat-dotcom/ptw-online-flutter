@@ -36,7 +36,7 @@ void main() {
       expect(PtwEngine.pmOf(gwpAlstom), PtwRole.pma);
       expect(PtwEngine.pmOf(swapHostRme), PtwRole.pmp);
 
-      // ALSTOM TAP still goes to Partner PM
+      // A TAP goes to the PM of the company doing the work
       final alstomTap = Permit(
         id: 't_als',
         project: ProjectCode.cl1,
@@ -46,7 +46,16 @@ void main() {
         fields: {'company': 'ALSTOM'},
         signatures: const {},
       );
-      expect(PtwEngine.pmOf(alstomTap), PtwRole.pmp);
+      expect(PtwEngine.pmOf(alstomTap), PtwRole.pma);
+      // Issued before this rule: stays with the PM who signed the issue.
+      const issued = SignatureRecord(name: 'P', role: 'PMP', timestamp: 1);
+      expect(PtwEngine.pmOf(alstomTap.copyWith(signatures: {'pm': issued})),
+          PtwRole.pmp);
+      // An ENR Notice belongs to the PM who sent it.
+      Permit enrBy(String role) => alstomTap.copyWith(signatures: {
+            'pm': SignatureRecord(name: 'P', role: role, timestamp: 1),
+          });
+      expect(PtwEngine.pmOf(enrBy('PMA')), PtwRole.pma);
 
       // Subcontractor GWP working for ALSTOM goes to ALSTOM PM
       final subGwp = Permit(

@@ -1,10 +1,12 @@
 import 'package:pdf/pdf.dart';
-import 'package:pdf/widgets.dart' as pw;
+import 'package:pdf/widgets.dart' as pw hide Text, TextSpan;
 
+import 'arabic_pdf.dart' as pw;
 import '../core/config/ptw_config.dart';
 import '../core/services/image_compressor.dart';
 import '../core/utils/kp_parser.dart';
 import '../data/models/permit_models.dart';
+import '../domain/ptw_engine.dart';
 import 'form_shared.dart';
 import 'official_form_styles.dart';
 
@@ -13,6 +15,7 @@ abstract final class SwapPdfBuilder {
     pw.Document doc, {
     required Permit permit,
     required PdfLogoBundle logos,
+    int extraPages = 0,
   }) {
     final proj = kProjects[permit.project]!;
     final f = permit.fields;
@@ -36,14 +39,12 @@ abstract final class SwapPdfBuilder {
       pw.Page(
         pageFormat: PdfPageFormat.a4,
         margin: OfficialFormStyles.pageMargin,
-        build: (_) => pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-          children: [
+        build: (_) => PdfFormShared.sheet([
             ...PdfFormShared.sheetHeader(
               permit: permit,
               logos: logos,
               pageNumber: 1,
-              totalPages: 1,
+              totalPages: 1 + extraPages,
             ),
             PdfFormShared.gridRow([
               (8, PdfFormShared.labelValue('TAP / GWP No.: ', f['link']?.toString()), null),
@@ -83,7 +84,7 @@ abstract final class SwapPdfBuilder {
               (6, PdfFormShared.labelValue('Room name / No. (or KP): ', f['room']?.toString()), null),
             ]),
             PdfFormShared.gridRow([
-              (4, PdfFormShared.labelValue('Guest PIC (name / mobile): ', f['pic']?.toString()), null),
+              (4, PdfFormShared.labelValue('Guest PIC (name / mobile): ', PtwEngine.picLabel(f)), null),
               (4, PdfFormShared.labelValue('No. of workers: ', f['workers']?.toString()), null),
               (4, PdfFormShared.labelValue('Emergency phone: ', f['emergency']?.toString()), null),
             ]),
@@ -172,7 +173,7 @@ abstract final class SwapPdfBuilder {
                       text: pw.TextSpan(
                         style: OfficialFormStyles.smallText(),
                         children: [
-                          const pw.TextSpan(text: '• Other: '),
+                          pw.TextSpan(text: '• Other: '),
                           PdfFormShared.valSpan(
                             permit.host?.otherInstructions,
                             fallback: '_' * 22,
@@ -338,8 +339,7 @@ abstract final class SwapPdfBuilder {
                 null,
               ),
             ], height: 24),
-          ],
-        ),
+        ]),
       ),
     );
   }

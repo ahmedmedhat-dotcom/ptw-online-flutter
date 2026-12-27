@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:alstom_ptw_online/core/config/ptw_config.dart';
+import 'package:alstom_ptw_online/core/utils/kp_parser.dart';
 import 'package:alstom_ptw_online/data/models/permit_models.dart';
 import 'package:alstom_ptw_online/data/remote/ptw_backend.dart';
 import 'package:alstom_ptw_online/data/repositories/local_permit_repository.dart';
@@ -348,17 +349,40 @@ void main() {
           workers: workers,
         );
 
+    // An open TAP without ENR windows and with nobody inside.
+    Future<Permit> seedOpen(PtwController c, FakeBackend backend) async {
+      final now = DateTime.now();
+      final p = Permit(
+        id: 'tapopen001',
+        project: ProjectCode.cl1,
+        type: PermitType.tap,
+        number: 'CL1-TAP-0099',
+        status: 'open',
+        openedAt: now.millisecondsSinceEpoch,
+        updated: 0,
+        signatures: const {},
+        fields: {
+          'enrReq': 'None',
+          'dateFrom': PtwFormatters.isoDate(now),
+          'dateTo': PtwFormatters.isoDate(now.add(const Duration(days: 2))),
+        },
+      );
+      backend.server[p.id] = RemotePermit(p, 1, updatedAt: backend.now);
+      await c.refreshFromServer();
+      return p;
+    }
+
     test('book-in is queued offline, shown locally, sent later in one commit', () async {
       final (c, backend) = await _remote();
       c.setRole(PtwRole.pic);
-      final open = c.state.permits.firstWhere((p) => p.status == 'open');
+      final open = await seedOpen(c, backend);
       final before = open.bookins.length;
       backend.offline = true;
 
       await bookIn(c, open, '4');
-      await bookIn(c, open, '5');
+      await expectLater(bookIn(c, open, '5'), throwsA(isA<PtwActionBlocked>()));
       expect(c.state.pendingSyncCount, 1, reason: 'one snapshot per permit');
-      expect(c.state.permits.firstWhere((p) => p.id == open.id).bookins.length, before + 2);
+      expect(c.state.permits.firstWhere((p) => p.id == open.id).bookins.length, before + 1);
       expect(backend.commits, isEmpty);
 
       // Survives an app restart (stored on the device).
@@ -371,7 +395,7 @@ void main() {
       expect(backend.commits, hasLength(1));
       final (sent, version) = backend.commits.single.single;
       expect(version, 1, reason: 'base version from before going offline');
-      expect(sent.bookins.length, before + 2);
+      expect(sent.bookins.length, before + 1);
       expect(prefs.getString('ptw.outbox'), isNull);
     });
 
@@ -391,7 +415,7 @@ void main() {
     test('a queued change refused by the server is kept with the reason', () async {
       final (c, backend) = await _remote();
       c.setRole(PtwRole.pic);
-      final open = c.state.permits.firstWhere((p) => p.status == 'open');
+      final open = await seedOpen(c, backend);
       backend.offline = true;
       await bookIn(c, open, '3');
       // Someone else changed the permit meanwhile.

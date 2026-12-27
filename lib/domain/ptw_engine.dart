@@ -76,7 +76,8 @@ abstract final class PtwEngine {
   }
 
   /// Determines which Permit Manager handles a permit (`pmOf` in prototype):
-  /// - Every TAP and its ENR Notice -> Partner PM (`PMP`)
+  /// - TAP -> Executing company's PM, who also handles its ENR Notice. Once a
+  ///   PM has signed (TAP issued, notice sent) it stays with that PM.
   /// - SWAP -> Host's PM
   /// - GWP -> Executing company's PM (Subcontractor uses `workFor`)
   static PtwRole _side(String? company, String? workFor) {
@@ -89,7 +90,11 @@ abstract final class PtwEngine {
 
   static PtwRole pmOf(Permit p) {
     if (p.type == PermitType.enr || p.type == PermitType.tap) {
-      return PtwRole.pmp;
+      final signed = p.signatures['pm']?.role;
+      if (signed == PtwRole.pma.code) return PtwRole.pma;
+      if (signed == PtwRole.pmp.code || p.type == PermitType.enr) {
+        return PtwRole.pmp;
+      }
     }
     if (p.type == PermitType.swap) {
       return _side(p.strField('host'), p.strField('workFor'));
@@ -106,11 +111,62 @@ abstract final class PtwEngine {
     for (final x in all) {
       if (x.type == PermitType.enr &&
           x.tapId == tap.id &&
-          x.status != 'enr-rejected') {
+          x.status != 'enr-rejected' &&
+          isEnrCurrent(x, tap)) {
         return x;
       }
     }
     return null;
+  }
+
+  /// TAP fields that the ENR engineers sign for. When one of them changes, an
+  /// earlier ENR Notice no longer covers the TAP. Mirrors `ENR_SCOPE_KEYS` in
+  /// `supabase/functions/_shared/policy.ts`.
+  static const List<String> enrScopeKeys = [
+    'company', 'subName', 'workFor', 'pic', 'picPhone', 'line', 'station', 'track', 'kpFrom', 'kpTo',
+    'zone', 'zone_o', 'dist', 'activity', 'activity_o', 'desc', 'enrReq',
+    'dateFrom', 'dateTo', 'timeFrom', 'timeTo', 'workDays', 'excludedDates',
+  ];
+
+  /// Snapshot of [enrScopeKeys], stored on the ENR Notice as `tapScope`.
+  static Map<String, String> tapScope(Map<String, dynamic> tapFields) {
+    final out = <String, String>{};
+    for (final k in enrScopeKeys) {
+      final v = tapFields[k];
+      final s = v is List
+          ? ((v.map((e) => '$e').toList()..sort()).join(', '))
+          : (v ?? '').toString().trim();
+      if (s.isNotEmpty) out[k] = s;
+    }
+    return out;
+  }
+
+  /// False when the TAP was changed after [enr] was prepared: the engineers
+  /// then signed for other dates, KPs, track or work. Notices made before the
+  /// snapshot existed are current unless the TAP was resubmitted after them.
+  static bool isEnrCurrent(Permit enr, Permit tap) {
+    final snap = enr.fields['tapScope'];
+    if (snap is Map) {
+      final now = tapScope(tap.fields);
+      return snap.length == now.length &&
+          now.entries.every((e) => '${snap[e.key]}' == e.value);
+    }
+    final submitted = tap.signatures['req']?.timestamp;
+    final prepared = enr.signatures['pm']?.timestamp;
+    return submitted == null || prepared == null || submitted <= prepared;
+  }
+
+  /// TAP details to show or print on [enr]: what was signed for, not what the
+  /// TAP says today.
+  static Map<String, dynamic> enrTapFields(Permit enr, Permit? tap) {
+    final snap = enr.fields['tapScope'];
+    return {
+      ...?tap?.fields,
+      if (snap is Map)
+        for (final k in enrScopeKeys)
+          if (k != 'workDays' && k != 'excludedDates' && k != 'activity')
+            k: (snap[k] ?? '').toString(),
+    };
   }
 
   static bool isRoutine(Permit p) =>
@@ -226,6 +282,97 @@ abstract final class PtwEngine {
     return null;
   }
 
+  /// Photos attached to a request (also checked in `policy.ts`).
+  static const int maxWorkersPhotos = 6;
+  static const int maxEhsPhotos = 3;
+
+  static List<String> workersPhotos(Map<String, dynamic> fields) =>
+      _photos(fields['workersPhotos']);
+
+  /// EHS permit type -> its photos.
+  static Map<String, List<String>> ehsPhotos(Map<String, dynamic> fields) {
+    final raw = fields['ehsPhotos'];
+    return {
+      if (raw is Map)
+        for (final e in raw.entries)
+          if (_photos(e.value).isNotEmpty) '${e.key}': _photos(e.value),
+    };
+  }
+
+  static List<String> _photos(dynamic v) =>
+      v is List ? v.whereType<String>().toList() : <String>[];
+
+  /// Every attached photo with its title, in the order they are printed.
+  static List<(String title, String image)> attachedPhotos(
+      Map<String, dynamic> fields) {
+    final groups = {
+      'Workers list': workersPhotos(fields),
+      for (final e in ehsPhotos(fields).entries)
+        'EHS permit – ${e.key}': e.value,
+    };
+    return [
+      for (final g in groups.entries)
+        for (var i = 0; i < g.value.length; i++)
+          (
+            g.value.length == 1 ? g.key : '${g.key} (${i + 1} of ${g.value.length})',
+            g.value[i],
+          ),
+    ];
+  }
+
+  /// Longest working time a day: one shift.
+  static const int maxShiftHours = 12;
+
+  /// Minutes from `timeFrom` to `timeTo`; past midnight counts into the next
+  /// day, and equal times mean a full day. Null when a time is missing.
+  static int? dailyMinutes(Map<String, dynamic> fields) {
+    final a = _parseHm(fields['timeFrom']?.toString());
+    final b = _parseHm(fields['timeTo']?.toString());
+    if (a == null || b == null) return null;
+    final m = (b.$1 * 60 + b.$2 - a.$1 * 60 - a.$2) % (24 * 60);
+    return m == 0 ? 24 * 60 : m;
+  }
+
+  static String? validateDailyTime(Map<String, dynamic> fields) {
+    final m = dailyMinutes(fields);
+    if (m == null) return 'Select Time from and Time to';
+    if (m > maxShiftHours * 60) {
+      return 'Maximum daily working time is $maxShiftHours hours (now ${durationLabel(m)}).';
+    }
+    return null;
+  }
+
+  static String durationLabel(int minutes) => minutes % 60 == 0
+      ? '${minutes ~/ 60} h'
+      : '${minutes ~/ 60} h ${minutes % 60} min';
+
+  static bool isPhone(String text) {
+    const arabic = '٠١٢٣٤٥٦٧٨٩';
+    final t = text.trim().split('').map((c) {
+      final i = arabic.indexOf(c);
+      return i < 0 ? c : '$i';
+    }).join();
+    final digits = t.replaceAll(RegExp(r'\D'), '').length;
+    return RegExp(r'^\+?[\d ()-]+$').hasMatch(t) && digits >= 8 && digits <= 15;
+  }
+
+  /// PIC name and phone. Older permits keep both in `pic`.
+  static (String, String) splitPic(Map<String, dynamic> fields) {
+    final name = (fields['pic'] ?? '').toString().trim();
+    final phone = (fields['picPhone'] ?? '').toString().trim();
+    final cut = name.lastIndexOf('/');
+    if (phone.isEmpty && cut > 0 && isPhone(name.substring(cut + 1))) {
+      return (name.substring(0, cut).trim(), name.substring(cut + 1).trim());
+    }
+    return (name, phone);
+  }
+
+  /// `name / phone`, as printed on the forms.
+  static String picLabel(Map<String, dynamic> fields) {
+    final (name, phone) = splitPic(fields);
+    return phone.isEmpty ? name : '$name / $phone';
+  }
+
   static int? _endOfIsoDate(String? iso) {
     if (iso == null || iso.trim().isEmpty) return null;
     final parsed = DateTime.tryParse('${iso.trim()}T23:59:59');
@@ -275,6 +422,10 @@ abstract final class PtwEngine {
     }
     return p.status;
   }
+
+  /// Workers are inside: the PM gave the go-ahead and the PIC has not booked
+  /// out, whatever happened to the permit meanwhile.
+  static bool peopleOnTrack(Permit p) => p.bookins.any((b) => b.state == 'in');
 
   static BookInRecord? activeBookIn(Permit p) {
     for (final b in p.bookins) {
@@ -375,9 +526,12 @@ abstract final class PtwEngine {
       trackOverride: tap.strField('track'),
     );
 
+    // The ENR dates count only inside the permit's own dates.
+    final tapFrom = tap.strField('dateFrom');
+    final tapTo = tap.strField('dateTo');
     final dates = computeScheduledWorkDates(
-      df,
-      dt,
+      df.compareTo(tapFrom) < 0 ? tapFrom : df,
+      tapTo.isNotEmpty && dt.compareTo(tapTo) > 0 ? tapTo : dt,
       tap.workingDays(),
       tap.excludedDates(),
     );
@@ -412,10 +566,8 @@ abstract final class PtwEngine {
   }
 
   static DailyEnrWindow? overdueDailyWindow(Permit tap, DateTime now) {
-    final todayStr = PtwFormatters.isoDate(now);
     for (final w in tap.dailyWindows) {
       if (isWindowOverdueHandback(w, now)) return w;
-      if (w.status == 'active' && w.date.compareTo(todayStr) < 0) return w;
     }
     return null;
   }
@@ -472,7 +624,25 @@ abstract final class PtwEngine {
     return null;
   }
 
+  /// Date of the shift a book-in at [now] belongs to: after midnight, a block
+  /// such as 23:00-02:00 still belongs to the evening before.
+  static String shiftDate(DateTime now, String startHm, String endHm) {
+    final yesterday = PtwFormatters.isoDate(
+        DateTime(now.year, now.month, now.day - 1));
+    if (_parseHm(startHm) != null && _parseHm(endHm) != null) {
+      final end = windowEndDateTime(yesterday, startHm, endHm);
+      if (end != null && now.isBefore(end)) return yesterday;
+    }
+    return PtwFormatters.isoDate(now);
+  }
+
   static String? closureBlockReason(Permit tap, DateTime now) {
+    if (peopleOnTrack(tap)) {
+      return 'Workers are still booked in. Book out before closing the permit.';
+    }
+    if (tap.bookins.any((b) => b.state == 'out')) {
+      return 'The Permit Manager must record the book-out before closing the permit.';
+    }
     for (final w in tap.dailyWindows) {
       if (w.status == 'active') {
         return 'Record line handback / lift slackness for active daily window (${PtwFormatters.fmtDateDmy(w.date)}) before closing the permit.';
@@ -514,6 +684,65 @@ abstract final class PtwEngine {
     }).toList();
   }
 
+  /// Other TAPs that already use slackness [enrReq] on a date [p] also works,
+  /// on the date with the most of them (Appendix 4 allows two at a time).
+  static List<Permit> slackOnSameDates(
+    String enrReq,
+    Permit p,
+    List<Permit> all,
+    DateTime now,
+  ) {
+    final others = all.where((x) {
+      if (x.id == p.id ||
+          x.project != p.project ||
+          x.type != PermitType.tap) {
+        return false;
+      }
+      final uses = x.strField('enrReq') == enrReq ||
+          (enrReq == 'Slackness 8 km/h' && hasAutoAdjacentSlackness8(x.fields));
+      return uses &&
+          const {'open', 'overdue', 'suspended'}
+              .contains(effectiveStatus(x, now));
+    }).toList();
+    final dates = {for (final x in others) x.id: _effectiveActiveDates(x)};
+    var worst = const <Permit>[];
+    for (final d in _effectiveActiveDates(p)) {
+      final onDay = others.where((x) => dates[x.id]!.contains(d)).toList();
+      if (onDay.length > worst.length) worst = onDay;
+    }
+    return worst;
+  }
+
+  /// Minutes of [date] this TAP may use the track: (start, end), end over
+  /// 1440 for work that passes midnight. Null when no hours are given.
+  static (int, int)? _hoursOn(Permit p, String date) {
+    final w = p.dailyWindows.where((w) => w.date == date).firstOrNull;
+    final s = _parseHm(w?.effectiveStart ?? p.strField('timeFrom'));
+    final e = _parseHm(w?.effectiveEnd ?? p.strField('timeTo'));
+    if (s == null || e == null) return null;
+    final start = s.$1 * 60 + s.$2;
+    final end = e.$1 * 60 + e.$2;
+    return (start, end <= start ? end + 1440 : end);
+  }
+
+  /// True when work of [a] that starts on one of [aDates] runs past midnight
+  /// into work of [b] on the next day.
+  static bool _runsInto(
+      Permit a, Set<String> aDates, Permit b, Set<String> bDates) {
+    for (final d in aDates) {
+      final end = _hoursOn(a, d)?.$2 ?? 0;
+      if (end <= 1440) continue;
+      final u = parseIsoUtc(d);
+      if (u == null) continue;
+      final next = PtwFormatters.isoDate(u.add(const Duration(days: 1)));
+      if (bDates.contains(next) &&
+          (_hoursOn(b, next)?.$1 ?? 0) < end - 1440) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   static Set<String> _effectiveActiveDates(Permit tap) {
     if (tap.dailyWindows.isNotEmpty) {
       return tap.dailyWindows
@@ -536,24 +765,35 @@ abstract final class PtwEngine {
   ) {
     final pFrom = p.strField('dateFrom');
     final pTo = p.strField('dateTo');
+    final today = PtwFormatters.isoDate(now);
+    final dayBefore = _shiftIso(pFrom, -1);
+    final dayAfter = _shiftIso(pTo, 1);
+    bool running(Permit x) => const {'open', 'overdue', 'suspended'}
+        .contains(effectiveStatus(x, now));
 
     final candidates = all.where((x) {
       if (x.project != p.project || x.id == p.id || x.number == null) {
         return false;
       }
-      final eff = effectiveStatus(x, now);
-      if (!const {'open', 'overdue', 'suspended'}.contains(eff)) return false;
+      // Workers still inside occupy the place today, even when the permit is
+      // expired, closing or cancelled.
+      if (peopleOnTrack(x) &&
+          pFrom.compareTo(today) <= 0 &&
+          pTo.compareTo(today) >= 0) {
+        return true;
+      }
+      if (!running(x)) return false;
       final xFrom = x.strField('dateFrom');
       final xTo = x.strField('dateTo');
-      return xFrom.compareTo(pTo) <= 0 && xTo.compareTo(pFrom) >= 0;
+      // One day either side: a night shift can run into the next day.
+      final (lo, hi) =
+          p.type == PermitType.tap ? (dayBefore, dayAfter) : (pFrom, pTo);
+      return xFrom.compareTo(hi) <= 0 && xTo.compareTo(lo) >= 0;
     });
 
     if (p.type == PermitType.tap) {
       final pTrack = p.strField('track');
-      final pKpA = PtwFormatters.parseKpMeters(p.strField('kpFrom'));
-      final pKpB = PtwFormatters.parseKpMeters(p.strField('kpTo'));
-      final pMin = pKpA < pKpB ? pKpA : pKpB;
-      final pMax = pKpA > pKpB ? pKpA : pKpB;
+      final pKp = _kpRange(p);
       final pDates = _effectiveActiveDates(p);
 
       return candidates.where((x) {
@@ -566,18 +806,19 @@ abstract final class PtwEngine {
             xTrack == 'Both' ||
             pTrack == 'Both';
         if (!trackOverlap) return false;
-        final xKpA = PtwFormatters.parseKpMeters(x.strField('kpFrom'));
-        final xKpB = PtwFormatters.parseKpMeters(x.strField('kpTo'));
-        final xMin = xKpA < xKpB ? xKpA : xKpB;
-        final xMax = xKpA > xKpB ? xKpA : xKpB;
-        if (!(xMin <= pMax && xMax >= pMin)) return false;
-        if (pDates.isNotEmpty) {
-          final xDates = _effectiveActiveDates(x);
-          if (xDates.isNotEmpty && pDates.intersection(xDates).isEmpty) {
-            return false;
-          }
+        // A KP that cannot be read may be anywhere: warn rather than miss it.
+        final xKp = _kpRange(x);
+        if (pKp != null &&
+            xKp != null &&
+            !(xKp.$1 <= pKp.$2 && xKp.$2 >= pKp.$1)) {
+          return false;
         }
-        return true;
+        final xDates = running(x) ? _effectiveActiveDates(x) : <String>{};
+        if (peopleOnTrack(x)) xDates.add(today);
+        if (pDates.isEmpty || xDates.isEmpty) return true;
+        return pDates.intersection(xDates).isNotEmpty ||
+            _runsInto(x, xDates, p, pDates) ||
+            _runsInto(p, pDates, x, xDates);
       }).toList();
     }
 
@@ -589,6 +830,31 @@ abstract final class PtwEngine {
       return norm(x.strField('building')) == bldg &&
           norm(x.strField('room')) == room;
     }).toList();
+  }
+
+  static String _shiftIso(String iso, int days) {
+    final d = parseIsoUtc(iso);
+    return d == null
+        ? iso
+        : PtwFormatters.isoDate(d.add(Duration(days: days)));
+  }
+
+  static (double, double)? _kpRange(Permit p) {
+    final a = PtwFormatters.parseKpMetersOrNull(p.strField('kpFrom'));
+    final b = PtwFormatters.parseKpMetersOrNull(p.strField('kpTo'));
+    if (a == null || b == null) return null;
+    return a <= b ? (a, b) : (b, a);
+  }
+
+  /// Refuses a TAP whose KPs cannot be read: its clashes would be missed.
+  static String? validateKps(PermitType type, Map<String, dynamic> fields) {
+    if (type != PermitType.tap) return null;
+    for (final k in const ['kpFrom', 'kpTo']) {
+      if (PtwFormatters.parseKpMetersOrNull(fields[k]?.toString()) == null) {
+        return 'KP not understood: "${fields[k] ?? ''}". Write it like 12+300 or 12.3.';
+      }
+    }
+    return null;
   }
 
   /// User-approved Appendix 4 check: moveable 30 km/h slackness is limited
@@ -609,7 +875,8 @@ abstract final class PtwEngine {
     return null;
   }
 
-  /// Warns when another active 30 km/h TAP already occupies the same track side.
+  /// Warns when another 30 km/h TAP already occupies the same track side on
+  /// one of the same dates.
   static String? slackness30SideWarning(
     Permit p,
     List<Permit> all,
@@ -619,13 +886,11 @@ abstract final class PtwEngine {
       return null;
     }
     final pTrack = p.strField('track');
-    final active = slackActive('Slackness 30 km/h', p.project, all, now)
-        .where((x) => x.id != p.id)
-        .toList();
-    for (final x in active) {
+    for (final x in all.where((x) => x.id != p.id)) {
       final xt = x.strField('track');
-      if (xt == pTrack || xt == 'Both' || pTrack == 'Both') {
-        return 'Appendix 4 warning: ${x.number ?? x.displayLabel} already has active 30 km/h slackness on $xt (limit is one UP and one DOWN, max 500 m each).';
+      if ((xt == pTrack || xt == 'Both' || pTrack == 'Both') &&
+          slackOnSameDates('Slackness 30 km/h', p, [x], now).isNotEmpty) {
+        return 'Appendix 4 warning: ${x.number ?? x.displayLabel} already has 30 km/h slackness on $xt on the same dates (limit is one UP and one DOWN, max 500 m each).';
       }
     }
     return null;
@@ -656,8 +921,9 @@ abstract final class PtwEngine {
     Iterable<Permit> permits,
     PtwRole role,
     List<Permit> all,
-    DateTime now,
-  ) {
+    DateTime now, {
+    String? userName,
+  }) {
     final enrsByTap = <String, List<Permit>>{};
     for (final x in all) {
       final tap = x.tapId;
@@ -667,20 +933,36 @@ abstract final class PtwEngine {
     }
     final out = <String, String>{};
     for (final p in permits) {
-      final t = todoForRole(p, role, enrsByTap[p.id] ?? const <Permit>[], now);
+      final t = todoForRole(p, role, enrsByTap[p.id] ?? const <Permit>[], now,
+          userName: userName);
       if (t != null) out[p.id] = t;
     }
     return out;
   }
 
+  /// Why [userName] may not book in or [out] on [p]: only the PIC who
+  /// requested the permit does. Whoever booked in may also book out (book-ins
+  /// made before this rule).
+  static String? bookOwnerBlock(Permit p, String userName, {bool out = false}) {
+    final owner = (p.signatures['pic']?.name ?? '').trim();
+    final me = userName.trim();
+    if (owner.isEmpty || owner == me) return null;
+    if (out && activeBookIn(p)?.pic.trim() == me) return null;
+    return 'Only the PIC who requested this permit ($owner) can book ${out ? 'out' : 'in'}.';
+  }
+
+  /// With [userName], tasks only that person may do are left out for others.
   static String? todoForRole(
     Permit p,
     PtwRole role,
     List<Permit> all,
-    DateTime now,
-  ) {
+    DateTime now, {
+    String? userName,
+  }) {
     final s = effectiveStatus(p, now);
     final pm = pmOf(p);
+    final booksOut = role == PtwRole.pic &&
+        (userName == null || bookOwnerBlock(p, userName, out: true) == null);
 
     if (p.type == PermitType.enr) {
       if (role == pm &&
@@ -704,7 +986,14 @@ abstract final class PtwEngine {
       return 'Issue permit';
     }
     if (s == 'rejected') {
-      return role == PtwRole.req ? 'Revise and resubmit' : null;
+      return role == PtwRole.pic ? 'Revise and resubmit' : null;
+    }
+    // Whatever happened to the permit, people on the track come first.
+    if (const {'suspended', 'closing', 'cancelled'}.contains(s)) {
+      final b = activeBookIn(p);
+      if (b?.state == 'in' && booksOut) return 'Book out now';
+      if (b?.state == 'out' && role == pm) return 'Record book-out';
+      if (s == 'cancelled') return null;
     }
     if (s == 'suspended') {
       return role == pm ? 'Decide restart' : null;
@@ -719,7 +1008,7 @@ abstract final class PtwEngine {
         (s == 'open' || s == 'overdue')) {
       final ov = overdueDailyWindow(p, now);
       if (ov != null) {
-        if (role == PtwRole.pic) {
+        if (booksOut && activeBookIn(p)?.state != 'out') {
           return 'OVERDUE: Hand back line (${PtwFormatters.fmtDateDmy(ov.date)})';
         }
         if (role == pm) {
@@ -731,10 +1020,12 @@ abstract final class PtwEngine {
     final bi = activeBookIn(p);
     if (bi != null) {
       if (bi.state == 'requested') {
-        return role == pm ? 'Give go-ahead' : null;
+        return role == pm && (s == 'open' || s == 'overdue')
+            ? 'Give go-ahead'
+            : null;
       }
       if (bi.state == 'in') {
-        return role == PtwRole.pic
+        return booksOut
             ? 'Book out before ${bi.blockEnd.isNotEmpty ? bi.blockEnd : 'end of work'}'
             : null;
       }
@@ -755,6 +1046,9 @@ abstract final class PtwEngine {
       if (role == PtwRole.pic && bi == null) {
         final cw = currentConfirmedDailyWindow(p, now);
         if (cw != null) {
+          if (userName != null && bookOwnerBlock(p, userName) != null) {
+            return null;
+          }
           return 'Book in · window ${cw.effectiveStart}–${cw.effectiveEnd}';
         }
         final reqDw = nextPicRequestableDailyWindow(p, now);
@@ -806,8 +1100,14 @@ abstract final class PtwEngine {
               ),
       ));
     } else {
-      raw.add(('Request', p.signatures['req']));
-      raw.add(('Check · PIC', p.signatures['pic']));
+      final req = p.signatures['req'];
+      if (p.status != 'pic' && (req == null || req.role == PtwRole.pic.code)) {
+        raw.add(('Request · PIC', req ?? p.signatures['pic']));
+      } else {
+        // Sent before the PIC became the requester.
+        raw.add(('Request', req));
+        raw.add(('Check · PIC', p.signatures['pic']));
+      }
       raw.add(('Validate · EHS', p.signatures['ehs']));
       if (p.type == PermitType.swap) {
         raw.add(('Host approval', p.signatures['host']));

@@ -55,6 +55,7 @@ class ExternalEnrView {
     required this.state,
     required this.stage,
     required this.permit,
+    this.tap,
     this.code,
   });
 
@@ -62,6 +63,9 @@ class ExternalEnrView {
   final String state;
   final int stage;
   final Permit permit;
+
+  /// The linked TAP, limited to the location the engineer signs for.
+  final Permit? tap;
 
   /// Server #CODE of the signature just recorded.
   final String? code;

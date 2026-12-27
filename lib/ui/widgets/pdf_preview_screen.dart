@@ -1,7 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text, TextField;
 import 'package:pdf/pdf.dart';
 import 'package:printing/printing.dart';
 
+import '../../core/i18n/tr_widgets.dart';
 import '../../core/config/ptw_config.dart';
 import '../../core/logging/error_log.dart';
 import '../../data/models/permit_models.dart';

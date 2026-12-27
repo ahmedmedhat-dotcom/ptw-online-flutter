@@ -12,6 +12,16 @@ class PtwAccessDenied implements Exception {
   String toString() => 'PtwAccessDenied: ${role.code} may not "$action"';
 }
 
+/// The role is right, but the permit's state does not allow the action. The
+/// message is shown to the user.
+class PtwActionBlocked implements Exception {
+  const PtwActionBlocked(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
 /// Who may perform each workflow action. Mirrors `PtwEngine.todoForRole` and
 /// the detail screen panels, and is enforced inside `PtwController` so hiding a
 /// button is never the only protection.
@@ -20,7 +30,7 @@ class PtwAccessDenied implements Exception {
 /// The same rules must be enforced server-side (security rules / functions)
 /// once a backend exists.
 abstract final class PtwAccessPolicy {
-  static bool canSubmit(PtwRole role) => role == PtwRole.req;
+  static bool canSubmit(PtwRole role) => role == PtwRole.pic;
 
   static bool canApprove(PtwRole role, Permit p) =>
       (p.status == 'pic' && role == PtwRole.pic) ||

@@ -1,6 +1,7 @@
 import 'package:pdf/pdf.dart';
-import 'package:pdf/widgets.dart' as pw;
+import 'package:pdf/widgets.dart' as pw hide Text, TextSpan;
 
+import 'arabic_pdf.dart' as pw;
 import '../core/config/ptw_config.dart';
 import '../core/services/image_compressor.dart';
 import '../core/utils/kp_parser.dart';
@@ -26,7 +27,8 @@ abstract final class EnrPdfBuilder {
     final linkedTap = permit.tapId != null
         ? allPermits.where((x) => x.id == permit.tapId).firstOrNull
         : null;
-    final tf = linkedTap?.fields ?? const <String, dynamic>{};
+    // What the engineers signed for, even if the TAP changed afterwards.
+    final tf = PtwEngine.enrTapFields(permit, linkedTap);
 
     final en = permit.endorse;
     final ap = permit.approval;
@@ -78,9 +80,7 @@ abstract final class EnrPdfBuilder {
       pw.Page(
         pageFormat: PdfPageFormat.a4,
         margin: OfficialFormStyles.pageMargin,
-        build: (_) => pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-          children: [
+        build: (_) => PdfFormShared.sheet([
             ...PdfFormShared.sheetHeader(
               permit: permit,
               logos: logos,
@@ -272,7 +272,7 @@ abstract final class EnrPdfBuilder {
                 12,
                 PdfFormShared.labelValue(
                   'Executing company / PIC (name / mobile): ',
-                  '${(f['company'] ?? PtwEngine.companyName(tf)).toString()} / ${(f['pic'] ?? tf['pic'] ?? '').toString()}',
+                  '${(f['company'] ?? PtwEngine.companyName(tf)).toString()} / ${f['pic'] ?? PtwEngine.picLabel(tf)}',
                 ),
                 null,
               ),
@@ -472,8 +472,7 @@ abstract final class EnrPdfBuilder {
                 fit: pw.BoxFit.contain,
               ),
             ],
-          ],
-        ),
+        ]),
       ),
     );
   }

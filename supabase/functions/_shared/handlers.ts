@@ -4,7 +4,7 @@
 
 import {
   type Actor, type Json, type PermitJson, type Role, ROLES,
-  checkChange, pmOf, randomToken, serverCode, setAtPath, sha256Hex, stripServerFields,
+  checkChange, isEnrCurrent, pmOf, randomToken, serverCode, setAtPath, sha256Hex, stampTimes, stripServerFields, tapScope,
 } from './policy.ts';
 
 export const LINK_TTL_MS = 7 * 24 * 3600 * 1000;
@@ -35,7 +35,8 @@ export interface Db {
   profile(userId: string): Promise<{ full_name: string; active: boolean } | null>;
   hasMembership(userId: string, project: string, role: string): Promise<boolean>;
   permits(ids: string[]): Promise<PermitRow[]>;
-  approvedEnrFor(tapId: string): Promise<boolean>;
+  /** Approved ENR notices of a TAP. */
+  approvedEnrsFor(tapId: string): Promise<PermitJson[]>;
   nextNumber(project: string, type: string): Promise<string>;
   codeSecret(): Promise<string>;
   linkLookup(tokenHash: string): Promise<LinkRow | null>;
@@ -250,12 +251,15 @@ async function save(db: Db, userId: string, actor: Actor, project: string, items
     const old = row ? row.data : null;
 
     let tap: PermitJson | null = null;
-    if (!old && next.type === 'ENR' && next.tapId) {
+    if (next.type === 'ENR' && next.tapId) {
       tap = (await db.permits([str(next.tapId)]))[0]?.data ?? null;
     }
+    // What the engineers sign for is recorded by the server.
+    if (!old && next.type === 'ENR' && tap) next.f.tapScope = tapScope(tap);
+    const clockOff = stampTimes(old, next, now);
     let enrApproved = false;
     if (old?.type === 'TAP' && old.status === 'pm' && next.status === 'open') {
-      enrApproved = await db.approvedEnrFor(old.id);
+      enrApproved = (await db.approvedEnrsFor(old.id)).some((e) => isEnrCurrent(e, old));
     }
 
     const check = checkChange({ old, next, actor, tap, enrApproved });
@@ -298,7 +302,7 @@ async function save(db: Db, userId: string, actor: Actor, project: string, items
       user_id: userId, actor_name: actor.name, actor_role: actor.role,
       action: old ? `${old.status}->${data.status}` : 'create',
       permit_id: data.id, old_status: old?.status ?? null, new_status: data.status,
-      detail: { number: data.number ?? null, signatures: (check.newSignatures ?? []).map((s) => s.path) },
+      detail: { number: data.number ?? null, signatures: (check.newSignatures ?? []).map((s) => s.path), ...(clockOff.length ? { clockOff } : {}) },
     });
   }
 
@@ -360,10 +364,14 @@ async function resolveLink(db: Db, no: string, stage: number, token: string, now
   if (!row || row.number !== no || row.type !== 'ENR') throw new HttpError(404, 'invalid link');
   if (link.revoked_at) throw new HttpError(410, 'this link was replaced; ask the permit manager for the new one');
   const open = stage === 1 ? row.status === 'enr-sent' : row.status === 'enr-endorsed';
-  if (link.used_at || !open) return { row, state: 'completed' as LinkState };
+  const tap = row.data.tapId ? (await db.permits([row.data.tapId]))[0]?.data ?? null : null;
+  if (link.used_at || !open) return { row, tap, state: 'completed' as LinkState };
+  if (tap && !isEnrCurrent(row.data, tap)) {
+    throw new HttpError(410, 'the request was changed after this link was sent; ask the permit manager for the new one');
+  }
   if (Date.parse(link.expires_at) <= now) throw new HttpError(410, 'link expired; ask the permit manager to re-issue it');
   if (stage === 2 && row.status === 'enr-sent') throw new HttpError(409, 'waiting for the resident engineer');
-  return { row, state: 'valid' as LinkState };
+  return { row, tap, state: 'valid' as LinkState };
 }
 
 /** What an external engineer may see: the notice, no logs or internal data. */
@@ -374,10 +382,20 @@ function publicView(p: PermitJson) {
     delete f[`stage${s}UsedAt`];
   }
   return {
-    id: p.id, number: p.number, type: p.type, project: p.project, status: p.status, f,
+    id: p.id, number: p.number, type: p.type, project: p.project, status: p.status, tapId: p.tapId, f,
     sig: p.sig?.pm ? { pm: p.sig.pm } : {},
     endorse: p.endorse ?? null,
     approval: p.approval ?? null,
+  };
+}
+
+/** The TAP location and work the engineer signs for, nothing else of the TAP. */
+function publicTap(enr: PermitJson, tap: PermitJson | null) {
+  if (!tap) return null;
+  return {
+    id: tap.id, project: tap.project, type: 'TAP', status: tap.status,
+    ...(tap.number ? { number: tap.number } : {}), ...(tap.ref ? { ref: tap.ref } : {}),
+    updated: 0, f: enr.f.tapScope ?? tapScope(tap), sig: {},
   };
 }
 
@@ -397,15 +415,15 @@ export function handleEnrLink(db: Db, req: Req, now = Date.now()): Promise<Res> 
       await limit(db, `enr-get:${ip}`, 60, 600);
       const u = new URL(req.url);
       const stage = Number(u.searchParams.get('stage'));
-      const { row, state } = await resolveLink(db, str(u.searchParams.get('no')), stage, str(u.searchParams.get('token')), now);
-      return ok({ state, stage, enr: await withImages(db, row.project, publicView(row.data)) });
+      const { row, tap, state } = await resolveLink(db, str(u.searchParams.get('no')), stage, str(u.searchParams.get('token')), now);
+      return ok({ state, stage, enr: await withImages(db, row.project, publicView(row.data)), tap: publicTap(row.data, tap) });
     }
     if (req.method !== 'POST') throw new HttpError(405, 'GET or POST');
     await limit(db, `enr-post:${ip}`, 20, 600);
     const b = req.body ?? {};
     const stage = Number(b.stage);
     const token = str(b.token);
-    const { row, state } = await resolveLink(db, str(b.no), stage, token, now);
+    const { row, tap, state } = await resolveLink(db, str(b.no), stage, token, now);
     if (state !== 'valid') throw new HttpError(409, 'this step is already completed');
 
     const name = clean(b.name, 80);
@@ -481,7 +499,7 @@ export function handleEnrLink(db: Db, req: Req, now = Date.now()): Promise<Res> 
       permit_id: row.id, old_status: row.status, new_status: data.status, detail: { ip },
     });
     await db.apply(batch);
-    return ok({ state: 'completed', code, enr: view });
+    return ok({ state: 'completed', code, enr: view, tap: publicTap(row.data, tap) });
   });
 }
 

@@ -8,8 +8,11 @@ environment:
 
 dependencies:
   barcode: ^2.2.9
+  bidi: ^2.0.13
   crypto: ^3.0.6
   flutter:
+    sdk: flutter
+  flutter_localizations:
     sdk: flutter
   flutter_riverpod: ^2.6.1
   google_fonts: ^6.2.1
@@ -38,5 +41,12 @@ flutter:
     - assets/fonts/Roboto-Italic.ttf
     - assets/fonts/Roboto-BoldItalic.ttf
     - assets/fonts/RobotoMono-Regular.ttf
+    - assets/fonts/NotoNaskhArabic-Regular.ttf
+    - assets/fonts/OFL-NotoNaskhArabic.txt
     # Bundled Google Fonts (OFL) used by google_fonts offline: Plus Jakarta Sans + Noto Sans
     - assets/fonts/google/
+  fonts:
+    # Arabic letters on the screens and in the PDFs (OFL)
+    - family: NotoNaskhArabic
+      fonts:
+        - asset: assets/fonts/NotoNaskhArabic-Regular.ttf

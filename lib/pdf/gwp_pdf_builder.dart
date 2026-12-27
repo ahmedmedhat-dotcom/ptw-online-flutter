@@ -1,9 +1,11 @@
 import 'package:pdf/pdf.dart';
-import 'package:pdf/widgets.dart' as pw;
+import 'package:pdf/widgets.dart' as pw hide Text, TextSpan;
 
+import 'arabic_pdf.dart' as pw;
 import '../core/config/ptw_config.dart';
 import '../core/utils/kp_parser.dart';
 import '../data/models/permit_models.dart';
+import '../domain/ptw_engine.dart';
 import 'form_shared.dart';
 import 'official_form_styles.dart';
 
@@ -12,6 +14,7 @@ abstract final class GwpPdfBuilder {
     pw.Document doc, {
     required Permit permit,
     required PdfLogoBundle logos,
+    int extraPages = 0,
   }) {
     final proj = kProjects[permit.project]!;
     final f = permit.fields;
@@ -25,14 +28,12 @@ abstract final class GwpPdfBuilder {
       pw.Page(
         pageFormat: PdfPageFormat.a4,
         margin: OfficialFormStyles.pageMargin,
-        build: (_) => pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-          children: [
+        build: (_) => PdfFormShared.sheet([
             ...PdfFormShared.sheetHeader(
               permit: permit,
               logos: logos,
               pageNumber: 1,
-              totalPages: 1,
+              totalPages: 1 + extraPages,
             ),
             PdfFormShared.fullWidthBar('PART 1 · REQUEST'),
             PdfFormShared.gridRow([
@@ -69,7 +70,7 @@ abstract final class GwpPdfBuilder {
                 8,
                 PdfFormShared.labelValue(
                   'PIC (name / mobile): ',
-                  f['pic']?.toString(),
+                  PtwEngine.picLabel(f),
                 ),
                 null,
               ),
@@ -255,8 +256,7 @@ abstract final class GwpPdfBuilder {
               5,
               'tools and materials removed, area clean and safe, SWAP handed back (if any).',
             ),
-          ],
-        ),
+        ]),
       ),
     );
   }

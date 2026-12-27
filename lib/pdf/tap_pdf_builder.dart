@@ -1,6 +1,7 @@
 import 'package:pdf/pdf.dart';
-import 'package:pdf/widgets.dart' as pw;
+import 'package:pdf/widgets.dart' as pw hide Text, TextSpan;
 
+import 'arabic_pdf.dart' as pw;
 import '../core/config/ptw_config.dart';
 import '../core/utils/kp_parser.dart';
 import '../data/models/permit_models.dart';
@@ -10,11 +11,13 @@ import 'form_shared.dart';
 import 'official_form_styles.dart';
 
 abstract final class TapPdfBuilder {
-  static void build(
+  /// Returns the number of pages of the form (without the photos).
+  static int build(
     pw.Document doc, {
     required Permit permit,
     required List<Permit> allPermits,
     required PdfLogoBundle logos,
+    int extraPages = 0,
   }) {
     final proj = kProjects[permit.project]!;
     final f = permit.fields;
@@ -26,8 +29,10 @@ abstract final class TapPdfBuilder {
     const logRowsPerPage = 31;
     final logPages = bi.isEmpty ? 1 : (bi.length / logRowsPerPage).ceil();
     final tapPages = 2 + logPages;
-    // The ENR Notice is part of the TAP: it is printed as its last page.
-    final totalPages = tapPages + (enr != null ? 1 : 0);
+    // The ENR Notice is part of the TAP: it is its last page; attached
+    // photos follow it.
+    final formPages = tapPages + (enr != null ? 1 : 0);
+    final totalPages = formPages + extraPages;
 
     final kpA = PtwFormatters.parseKpMetersOrNull(f['kpFrom']?.toString());
     final kpB = PtwFormatters.parseKpMetersOrNull(f['kpTo']?.toString());
@@ -56,9 +61,7 @@ abstract final class TapPdfBuilder {
       pw.Page(
         pageFormat: PdfPageFormat.a4,
         margin: OfficialFormStyles.pageMargin,
-        build: (_) => pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-          children: [
+        build: (_) => PdfFormShared.sheet([
             ...PdfFormShared.sheetHeader(
               permit: permit,
               logos: logos,
@@ -120,7 +123,7 @@ abstract final class TapPdfBuilder {
                 6,
                 PdfFormShared.labelValue(
                   'PIC (name / mobile): ',
-                  f['pic']?.toString(),
+                  PtwEngine.picLabel(f),
                 ),
                 null,
               ),
@@ -392,8 +395,7 @@ abstract final class TapPdfBuilder {
             ]),
             pw.SizedBox(height: 3.5 * PdfPageFormat.mm),
             PdfFormShared.approvalTable(permit),
-          ],
-        ),
+        ]),
       ),
     );
 
@@ -404,9 +406,7 @@ abstract final class TapPdfBuilder {
       pw.Page(
         pageFormat: PdfPageFormat.a4,
         margin: OfficialFormStyles.pageMargin,
-        build: (_) => pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-          children: [
+        build: (_) => PdfFormShared.sheet([
             ...PdfFormShared.sheetHeader(
               permit: permit,
               logos: logos,
@@ -427,8 +427,7 @@ abstract final class TapPdfBuilder {
               footNote:
                   'This permit is not valid without the EHS permits and the approved ENR Notice written above. Keep it on site.',
             ),
-          ],
-        ),
+        ]),
       ),
     );
 
@@ -445,9 +444,7 @@ abstract final class TapPdfBuilder {
         pw.Page(
           pageFormat: PdfPageFormat.a4,
           margin: OfficialFormStyles.pageMargin,
-          build: (_) => pw.Column(
-            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-            children: [
+          build: (_) => PdfFormShared.sheet([
               ...PdfFormShared.sheetHeader(
                 permit: permit,
                 logos: logos,
@@ -459,8 +456,7 @@ abstract final class TapPdfBuilder {
                 'PART 5 · DAILY BOOK-IN / BOOK-OUT LOG – one line per day; TAP No. as above',
                 note: kTapBookInInstructions,
               ),
-            ],
-          ),
+          ]),
         ),
       );
     }
@@ -472,9 +468,10 @@ abstract final class TapPdfBuilder {
         permit: enr,
         allPermits: allPermits,
         logos: logos,
-        pageNumber: totalPages,
+        pageNumber: formPages,
         totalPages: totalPages,
       );
     }
+    return formPages;
   }
 }

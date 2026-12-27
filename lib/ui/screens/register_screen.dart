@@ -1,10 +1,11 @@
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text, TextField;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../core/i18n/tr_widgets.dart';
 import '../../core/config/ptw_config.dart';
 import '../../core/utils/csv_exporter.dart';
 import '../../core/utils/kp_parser.dart';
@@ -299,7 +300,7 @@ class _MobileRegisterCards extends StatelessWidget {
                       ),
                       const SizedBox(height: 8),
                       _kv('Company / PIC', r.companyPic, tt),
-                      _kv('Location', r.location, tt),
+                      _kv('Location', r.location, tt, typed: true),
                       _kv('Dates', r.dates, tt),
                       if (r.enrNoticeNo.isNotEmpty)
                         _kv('ENR Notice No.', r.enrNoticeNo, tt),
@@ -319,7 +320,7 @@ class _MobileRegisterCards extends StatelessWidget {
     );
   }
 
-  Widget _kv(String label, String val, TextTheme tt) {
+  Widget _kv(String label, String val, TextTheme tt, {bool typed = false}) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
@@ -330,7 +331,7 @@ class _MobileRegisterCards extends StatelessWidget {
             child: Text(label, style: tt.bodySmall),
           ),
           Expanded(
-            child: Text(val, style: tt.bodyMedium),
+            child: Text(val, style: tt.bodyMedium, typed: typed),
           ),
         ],
       ),

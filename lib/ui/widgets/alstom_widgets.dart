@@ -1,10 +1,13 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text, TextField;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/i18n/tr_widgets.dart';
 import '../../core/config/ptw_config.dart';
 import '../../core/utils/kp_parser.dart';
 import '../../data/models/permit_models.dart';
 import '../../domain/ptw_engine.dart';
 import '../../theme/alstom_brand_theme.dart';
+import '../../state/ptw_controller.dart';
 
 /// Signature blurred-edge red horizontal motion pill bar from alstom.com.
 class AlstomGradientBar extends StatelessWidget {
@@ -134,7 +137,7 @@ class AlstomSampleTag extends StatelessWidget {
         border: Border.all(color: cs.outlineVariant),
       ),
       child: Text(
-        'sample',
+        'Sample',
         style: Theme.of(context).textTheme.labelSmall,
       ),
     );
@@ -259,7 +262,7 @@ class AlstomBanner extends StatelessWidget {
       decoration: BoxDecoration(
         color: bg,
         borderRadius: BorderRadius.circular(AlstomRadii.card),
-        border: Border(left: BorderSide(color: accent, width: 4)),
+        border: BorderDirectional(start: BorderSide(color: accent, width: 4)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -362,6 +365,7 @@ class AlstomPermitListCard extends StatelessWidget {
               const SizedBox(height: 6),
               Text(
                 subtitle,
+                typed: permit.strField('desc').isNotEmpty,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: tt.bodyMedium,
@@ -402,6 +406,28 @@ class AlstomPermitListCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Switches the screens between Arabic and English.
+class LanguageButton extends ConsumerWidget {
+  const LanguageButton({super.key, this.color});
+
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final arabic = ref.watch(ptwControllerProvider.select((s) => s.isArabic));
+    return TextButton(
+      style: TextButton.styleFrom(
+        foregroundColor: color,
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        minimumSize: const Size(44, 48),
+      ),
+      onPressed: () =>
+          ref.read(ptwControllerProvider.notifier).setArabic(!arabic),
+      child: Text(arabic ? 'English' : 'عربي'),
     );
   }
 }

@@ -1,7 +1,9 @@
 import 'package:flutter/services.dart';
 import 'package:pdf/pdf.dart';
-import 'package:pdf/widgets.dart' as pw;
+import 'package:pdf/widgets.dart' as pw hide Text, TextSpan;
 
+import 'arabic_pdf.dart' as pw;
+import '../core/i18n/tr.dart';
 import '../core/config/ptw_config.dart';
 import '../core/services/image_compressor.dart';
 import '../core/utils/kp_parser.dart';
@@ -38,6 +40,7 @@ class PdfLogoBundle {
     final italic = await loadFont('assets/fonts/Roboto-Italic.ttf');
     final boldItalic = await loadFont('assets/fonts/Roboto-BoldItalic.ttf');
     final mono = await loadFont('assets/fonts/RobotoMono-Regular.ttf');
+    final arabic = await loadFont('assets/fonts/NotoNaskhArabic-Regular.ttf');
 
     return PdfLogoBundle(
       alstom: await loadImg(AlstomBrandAssets.alstomLogo),
@@ -48,7 +51,7 @@ class PdfLogoBundle {
         bold: bold,
         italic: italic,
         boldItalic: boldItalic,
-        fontFallback: [mono],
+        fontFallback: [mono, arabic],
       ),
     );
   }
@@ -62,6 +65,23 @@ class PdfLogoBundle {
 }
 
 abstract final class PdfFormShared {
+  /// The content of one form page. Rows grow with long texts; if they no
+  /// longer fit, the whole page is made smaller so that nothing is cut off.
+  static pw.Widget sheet(List<pw.Widget> children) => pw.LayoutBuilder(
+        builder: (_, box) => pw.FittedBox(
+          fit: pw.BoxFit.scaleDown,
+          alignment: pw.Alignment.topCenter,
+          child: pw.SizedBox(
+            width: box!.maxWidth,
+            child: pw.Column(
+              mainAxisSize: pw.MainAxisSize.min,
+              crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+              children: children,
+            ),
+          ),
+        ),
+      );
+
   static pw.Widget checkBox(bool checked, [String? label]) {
     final box = pw.Container(
       width: 7.5,
@@ -96,7 +116,22 @@ abstract final class PdfFormShared {
       children: [
         box,
         pw.SizedBox(width: 2.5),
-        pw.Text(label, style: OfficialFormStyles.baseText(size: 7.8)),
+        if (hasArabic(label) && label.contains(': '))
+          pw.Row(
+            mainAxisSize: pw.MainAxisSize.min,
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Padding(
+                padding: const pw.EdgeInsets.only(top: 7.8 * 0.14, right: 2),
+                child: pw.Text(label.substring(0, label.indexOf(': ') + 1),
+                    style: OfficialFormStyles.baseText(size: 7.8)),
+              ),
+              pw.Text(label.substring(label.indexOf(': ') + 2),
+                  style: OfficialFormStyles.baseText(size: 7.8)),
+            ],
+          )
+        else
+          pw.Text(label, style: OfficialFormStyles.baseText(size: 7.8)),
       ],
     );
   }
@@ -140,7 +175,7 @@ abstract final class PdfFormShared {
 
   static pw.InlineSpan valSpan(String? val, {String fallback = ''}) {
     final s = (val ?? '').trim();
-    if (s.isEmpty && fallback.isEmpty) return const pw.TextSpan(text: '');
+    if (s.isEmpty && fallback.isEmpty) return pw.TextSpan(text: '');
     if (s.isEmpty) {
       return pw.TextSpan(
         text: fallback,
@@ -154,6 +189,18 @@ abstract final class PdfFormShared {
   }
 
   static pw.Widget labelValue(String label, String? val, {double size = 7.8}) {
+    if (hasArabic(val ?? '')) {
+      // On its own, so that a long Arabic value wraps in the right order.
+      return pw.Wrap(
+        children: [
+          pw.Padding(
+            padding: pw.EdgeInsets.only(top: size * 0.14),
+            child: pw.Text(label, style: OfficialFormStyles.baseText(size: size)),
+          ),
+          pw.Text(val!.trim(), style: OfficialFormStyles.valueText(size: size)),
+        ],
+      );
+    }
     return pw.RichText(
       text: pw.TextSpan(
         style: OfficialFormStyles.baseText(size: size),
@@ -173,7 +220,10 @@ abstract final class PdfFormShared {
     pw.Alignment alignment = pw.Alignment.topLeft,
   }) {
     return pw.Container(
-      height: height,
+      // At least [height]: a long text makes the row taller. With a fixed
+      // height the library leaves out the whole text when it does not fit.
+      constraints:
+          height == null ? null : pw.BoxConstraints(minHeight: height),
       color: bg,
       alignment: alignment,
       padding:

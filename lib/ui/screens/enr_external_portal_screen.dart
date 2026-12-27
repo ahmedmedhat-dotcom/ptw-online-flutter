@@ -2,10 +2,11 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text, TextField;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../core/i18n/tr_widgets.dart';
 import '../../core/config/ptw_config.dart';
 import '../../core/services/image_compressor.dart';
 import '../../core/utils/kp_parser.dart';
@@ -297,7 +298,8 @@ class _EnrExternalPortalScreenState
       7: 'Sun',
     };
     final dayLabel = workDays.map((d) => dayNames[d] ?? '').join(', ');
-    final track = tap?.strField('track') ?? enr.strField('track');
+    final tf = PtwEngine.enrTapFields(enr, tap);
+    final track = (tf['track'] ?? enr.strField('track')).toString();
     final reqSummary = PtwEngine.enrSummaryLabel(
       enr.fields,
       trackOverride: track,
@@ -339,11 +341,11 @@ class _EnrExternalPortalScreenState
             row('Requested / المطلوب', reqSummary),
             row(
               'Line & Track / الخط والسكة',
-              '${tap?.strField('line') ?? ''} · $track',
+              '${tf['line'] ?? ''} · $track',
             ),
             row(
               'KP & Distance d / الكيلومتراج',
-              'KP ${tap?.strField('kpFrom') ?? ''} – ${tap?.strField('kpTo') ?? ''} (${tap?.strField('dist') ?? ''})',
+              'KP ${tf['kpFrom'] ?? ''} – ${tf['kpTo'] ?? ''} (${tf['dist'] ?? ''})',
             ),
             row('Dates / الفترة', enr.strField('dates')),
             row('Working days / أيام العمل', dayLabel),
@@ -703,9 +705,9 @@ class _EnrExternalPortalScreenState
             const SizedBox(height: AlstomSpacing.md),
             DropdownButtonFormField<String>(
               initialValue: _trackDecision,
-              decoration: const InputDecoration(
+              decoration: trDecoration(const InputDecoration(
                 labelText: 'Decision / القرار *',
-              ),
+              )),
               items: const [
                 DropdownMenuItem(
                   value: 'Approved',

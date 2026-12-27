@@ -38,7 +38,7 @@ flutter build apk --release
 
 - **Entry & Navigation:**
   - [lib/main.dart](lib/main.dart) — App bootstrap, global error handlers, external `#/enr-approve?stage=&no=&token=` deep link (opens ONLY the portal via `EnrDeepLinkGate`)
-  - [lib/ui/screens/home_shell.dart](lib/ui/screens/home_shell.dart) — Main shell, role switcher (`REQ`, `PIC`, `EHS`, `HOST`, `PMA`, `PMP`), navigation
+  - [lib/ui/screens/home_shell.dart](lib/ui/screens/home_shell.dart) — Main shell, role switcher (`PIC`, `EHS`, `HOST`, `PMA`, `PMP`), navigation
 - **Core Config & Utilities:**
   - [lib/core/config/ptw_config.dart](lib/core/config/ptw_config.dart) — `ProjectCode` (`CL1`, `CL2`, `CL3`, `B10`), partners (`RME`, `CP`, `RME & CP`), `PtwRole`, `PermitType` (`TAP`, `GWP`, `SWAP`, `ENR`), `Discipline` presets (`Civil`, `Track`, `Signalling`, `Telecom`, `Power`, `E&M`, `Survey`)
   - [lib/core/utils/kp_parser.dart](lib/core/utils/kp_parser.dart) — `PtwFormatters.parseKpMeters` / `parseKpMetersOrNull` (handles `12+300`, plain km `12`, `KP 12.5`, and Arabic-Indic numerals)
@@ -49,6 +49,7 @@ flutter build apk --release
   - [lib/state/ptw_controller.dart](lib/state/ptw_controller.dart) — Application state & persistence orchestration
   - [lib/data/models/permit_models.dart](lib/data/models/permit_models.dart) — `Permit`, `SignatureRecord`, `RenewalRecord`, `DailyEnrWindow`, etc.
   - [lib/data/repositories/local_permit_repository.dart](lib/data/repositories/local_permit_repository.dart) — Local persistence + sample seed data ([lib/data/seed/sample_permits.dart](lib/data/seed/sample_permits.dart))
+- **Arabic / English screens:** `lib/core/i18n/` — button in the header and on sign-in (`PtwController.setArabic`, remembered per device). Translation happens only when a text is shown (`tr`), keyed by the English text; stored data, register, CSV, WhatsApp brief and PDF forms stay in English. UI files import `material.dart` with `hide Text, TextField` and use `tr_widgets.dart`. Every new screen text needs an entry in `arabic.dart` (`test/arabic_test.dart` fails without it); show what users typed with `Text(..., typed: true)`. Arabic typed by users is printed as typed through `lib/pdf/arabic_pdf.dart`; form pages use `PdfFormShared.sheet` so long texts never disappear.
 - **UI & Theme:**
   - [lib/theme/alstom_brand_theme.dart](lib/theme/alstom_brand_theme.dart) — Single-source ALSTOM visual identity tokens (Light Mode default matching `alstom.com`)
   - [lib/ui/screens/new_request_screen.dart](lib/ui/screens/new_request_screen.dart) — Create / edit returned permits before resubmit + Continue as new permit
@@ -56,7 +57,7 @@ flutter build apk --release
   - [lib/ui/screens/enr_external_portal_screen.dart](lib/ui/screens/enr_external_portal_screen.dart) — Zero-PIN two-stage external ENR approval (`Link #1` Resident Eng. -> auto-generated `Link #2` Track Eng.); every view/action is checked by `EnrLinkPolicy`
   - [lib/ui/widgets/live_block_countdown_banner.dart](lib/ui/widgets/live_block_countdown_banner.dart) — Live daily block countdown banner
   - [lib/ui/widgets/signature_dialog.dart](lib/ui/widgets/signature_dialog.dart) — Draw once + 4-digit PIN (PBKDF2 + lockout); fresh drawing required for `issue`, `close`, `cancel-open`
-- **ENR Notice (Ifada) is part of its TAP:** it keeps its own record, number and two-link approval underneath, but the app never lists it on its own; it is shown and handled inside the TAP detail screen (a task on it shows on the TAP), and it is printed as the last page of the TAP PDF (`Page N of N`).
+- **ENR Notice (Ifada) is part of its TAP:** it keeps its own record, number and two-link approval underneath, but the app never lists it on its own; it is shown and handled inside the TAP detail screen (a task on it shows on the TAP), and it is printed as the last page of the TAP form (attached photos come after it).
 - **Official A4 PDF Builders (keep official paper-form layout, NOT app theme):**
   - [lib/pdf/ptw_pdf_service.dart](lib/pdf/ptw_pdf_service.dart), [lib/pdf/tap_pdf_builder.dart](lib/pdf/tap_pdf_builder.dart), [lib/pdf/gwp_pdf_builder.dart](lib/pdf/gwp_pdf_builder.dart), [lib/pdf/swap_pdf_builder.dart](lib/pdf/swap_pdf_builder.dart), [lib/pdf/enr_pdf_builder.dart](lib/pdf/enr_pdf_builder.dart), [lib/pdf/official_form_styles.dart](lib/pdf/official_form_styles.dart)
 - **Security & Reliability:**
@@ -69,6 +70,7 @@ flutter build apk --release
   - [test/ptw_engine_test.dart](test/ptw_engine_test.dart)
   - [test/pdf_generation_test.dart](test/pdf_generation_test.dart)
   - [test/app_smoke_test.dart](test/app_smoke_test.dart)
+  - [test/review_fixes_test.dart](test/review_fixes_test.dart), [test/server_contract_test.dart](test/server_contract_test.dart) (needs node + `npm install` in `supabase/`)
 
 ---
 
@@ -86,6 +88,12 @@ flutter build apk --release
 8. **Signatures & Official PDFs:** Draw once + 4-digit PIN for routine acts; mandatory fresh drawing for `issue`, `close`, and `cancel-open` + verification `#CODE`. Printed PDFs keep the official paper layout with automatic `Page X of Y` and weekly renewal mini-signature + `#CODE`.
 9. **Sample Data Only:** Never introduce real project/person data.
 10. **Security guards:** Role checks live in `PtwAccessPolicy` and must stay enforced inside `PtwController`, not only in the UI. External ENR actions require a valid `EnrLinkPolicy` token. Never re-seed or overwrite stored permits on a read error. CSV cells go through `CsvRegisterExporter.neutralizeFormula`.
+11. **ENR notice scope:** an ENR approval covers the TAP only as it was signed (`f.tapScope`, `PtwEngine.isEnrCurrent` / `policy.ts isEnrCurrent`). If the TAP's KPs, dates, track or work change, a new notice is needed.
+12. **Issuer:** a TAP and its ENR Notice / daily windows belong to the Permit Manager of the company doing the work (`ALSTOM` or a subcontractor for ALSTOM -> `PMA`, otherwise `PMP`), like a GWP; SWAP stays with the Host's PM. Once a PM has signed, it stays with that PM (`PtwEngine.pmOf` / `policy.ts pmOf`).
+13. **The PIC requests:** a permit starts at `ehs`, submitted by the PIC (also for a subcontractor: `company: Subcontractor` + `subName` + `workFor`); one act signs both `sig.req` and `sig.pic`, printed in both boxes of the paper form. Only that PIC (`sig.pic` name) books in and out (`bookOwnerBlock` / `checkField`). `REQ` and the status `pic` stay only for permits made before this.
+14. **Daily time:** `timeFrom` / `timeTo` are required on every type, 12 hours at most (`validateDailyTime` / `checkForm`); past midnight is allowed, equal times are 24 hours. PIC name and phone are `pic` + `picPhone` (`PtwEngine.picLabel`; older permits keep both in `pic`).
+15. **Attached photos:** `workersPhotos` (all types, max 6) and `ehsPhotos` (type -> max 3), sent once with the request; printed after the form, one per page (`PtwEngine.attachedPhotos`), never shown in the external ENR link. A ticked EHS permit needs a photo or its number.
+16. **People first:** a book-out can always be recorded (also suspended, closing or cancelled); no closure while someone is booked in. The server checks each step's signature, field changes and time itself (`checkContent` / `checkField` / `stampTimes` in `policy.ts`): change those together with `PtwController`, and run `test/server_contract_test.dart` (app against the real handlers).
 
 > **Backend (Supabase, optional at build time):** without `--dart-define=SUPABASE_URL` / `SUPABASE_PUBLISHABLE_KEY` the app is the local demo (role picked on the device, data in localStorage). With them: email/password sign-in, roles from `memberships`, every write through the `ptw-commit` Edge Function (workflow + role + signer checks, server numbers, HMAC `#CODE`, version check, audit log), ENR links stored hashed on the server (`enr-link`, public, rate-limited); photos/drawings stored once in `permit_images` (per project + SHA-256, permits hold `ptwimg:<hash>`), downloaded once per device into IndexedDB `ptw-server-images`, and only new ones uploaded; every 45 s the app pulls only permits changed since its cursor (`fetchPermitsChangedSince`). Code: `supabase/` (migrations, `functions/_shared/policy.ts` mirrors `PtwAccessPolicy` — keep both in sync), `lib/data/remote/`, `lib/data/repositories/remote_permit_repository.dart`. Backend tests: `cd supabase && npm install && npm test && npm run typecheck` (PGlite, no Docker). Setup: [docs/backend-supabase-setup.md](docs/backend-supabase-setup.md).
 
