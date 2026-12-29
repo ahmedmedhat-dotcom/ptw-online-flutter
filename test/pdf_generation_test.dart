@@ -204,9 +204,9 @@ void main() {
       allPermits: permits.where((p) => p.id != enr.id).toList(),
       logosOverride: testLogos,
     );
-    // Page 1 Parts 1-3, page 2 Part 4 + Part 6, page 3 Part 5 log, then ENR.
-    expect(pageCount(withoutEnr), 3);
-    expect(pageCount(withEnr), 4);
+    // As the issued form: page 1 Parts 1-4, page 2 Parts 5 and 6, then ENR.
+    expect(pageCount(withoutEnr), 2);
+    expect(pageCount(withEnr), 3);
   });
 
   test('TAP Part 5 log keeps every book-in of an existing record', () async {
@@ -245,6 +245,6 @@ void main() {
       logosOverride: testLogos,
     );
     // 40 book-ins = 31 on the first log page + 9 on a second log page.
-    expect(pageCount(bytes), 4);
+    expect(pageCount(bytes), 3);
   });
 }

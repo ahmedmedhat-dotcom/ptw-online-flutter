@@ -40,12 +40,13 @@ void main() {
 
     await tester.tap(find.text('All permits'));
     await tester.pumpAndSettle();
-    expect(find.text('CL1-TAP-0001'), findsOneWidget);
+    expect(find.text('ALS-LT1-Sec01-OPC-TAP-FRM-0001'), findsOneWidget);
 
     await tester.tap(find.text('Register'));
     await tester.pumpAndSettle();
-    expect(find.text('Permit register · CL1'), findsOneWidget);
+    expect(find.text('Permit register · CATLDP-LOT 1'), findsOneWidget);
     expect(find.text('Copy register as CSV'), findsOneWidget);
+    expect(find.text('Export Excel register'), findsOneWidget);
   });
 
   testWidgets('ENR Notice is part of its TAP, not a separate list entry', (
@@ -64,10 +65,10 @@ void main() {
 
     await tester.tap(find.text('All permits'));
     await tester.pumpAndSettle();
-    expect(find.text('CL1-TAP-0001'), findsOneWidget);
+    expect(find.text('ALS-LT1-Sec01-OPC-TAP-FRM-0001'), findsOneWidget);
     expect(find.text('CL1-ENR-0001'), findsNothing);
 
-    await tester.tap(find.text('CL1-TAP-0001'));
+    await tester.tap(find.text('ALS-LT1-Sec01-OPC-TAP-FRM-0001'));
     await tester.pumpAndSettle();
     expect(find.text('ENR Notice (Ifada)'), findsOneWidget);
 
@@ -101,7 +102,10 @@ void main() {
 
     await tester.tap(find.text('New request'));
     await tester.pumpAndSettle();
-    expect(find.text('New request · CL1'), findsOneWidget);
+    expect(find.text('New request · CATLDP-LOT 1'), findsOneWidget);
+    expect(find.textContaining('CL1 ·'), findsNothing);
+    // The code that goes into a LOT 1 number.
+    expect(find.text('Sector code *'), findsOneWidget);
     expect(find.text('Track Access Permit'), findsOneWidget);
   });
 
@@ -208,16 +212,30 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    expect(find.text('Add photo'), findsOneWidget); // workers list
+    // The workers list and each of the 6 EHS permits: Upload, no number.
+    expect(find.text('Upload'), findsNWidgets(7));
+    expect(find.textContaining('Add photo'), findsNothing);
+    expect(field('No.'), findsNothing);
+    expect(field('Which permit *'), findsNothing);
     await tester.ensureVisible(find.text('Hot work'));
     await tester.tap(find.text('Hot work'));
     await tester.pumpAndSettle();
-    expect(find.text('Add photo'), findsNWidgets(2));
+    final other = find.widgetWithText(CheckboxListTile, 'Other');
+    await tester.ensureVisible(other.last);
+    await tester.tap(other.last);
+    await tester.pumpAndSettle();
+    expect(field('Which permit *'), findsOneWidget);
 
     await times('08:00', '08:00');
     expect(find.textContaining('now 24 h'), findsOneWidget);
     await times('20:00', '08:00');
     expect(find.text('12 h a day'), findsOneWidget);
+    final submit = find.text('Sign and submit as PIC');
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Upload each selected EHS permit'),
+        findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

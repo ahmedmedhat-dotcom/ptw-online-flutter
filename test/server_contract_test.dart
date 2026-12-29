@@ -150,7 +150,8 @@ void main() {
 
     Future<Permit> request(PermitType type, Map<String, dynamic> f) async {
       c.setRole(PtwRole.pic);
-      return c.submitNew(type: type, fields: {...f, ...dates()}, sign: _routine);
+      final code = type == PermitType.tap ? 'Sec01' : 'EIS01';
+      return c.submitNew(type: type, fields: {'numCode': code, ...f, ...dates()}, sign: _routine);
     }
 
     Future<void> check(String id) async {
@@ -230,7 +231,7 @@ void main() {
       await expectLater(c.issuePermit(permit: at(id), sign: _routine), throwsA(isA<BackendRejected>()),
           reason: 'issue needs a new drawing');
       await c.issuePermit(permit: at(id), sign: _fresh);
-      expect(at(id).number, 'CL1-TAP-0001');
+      expect(at(id).number, 'ALS-LT1-Sec01-OPC-TAP-FRM-0001');
       expect(at(id).dailyWindows, hasLength(4));
 
       final w = at(id).dailyWindows.map((x) => x.id).toList();

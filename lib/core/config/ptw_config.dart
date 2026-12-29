@@ -20,7 +20,6 @@ class ProjectConfig {
   final String partner;
   final List<String> logoKeys;
 
-  String get displayLabel => '$prefix · $name';
 
   List<String> get companyOptions => ['ALSTOM', partner, 'Subcontractor'];
 
@@ -59,6 +58,21 @@ const Map<ProjectCode, ProjectConfig> kProjects = {
     logoKeys: ['rowad', 'cp'],
   ),
 };
+
+/// Document code of the issued paper form, printed at the top of each page.
+/// The ENR Notice has none of its own: it is a page of the TAP form.
+String formCode(ProjectCode project, PermitType type) {
+  final t = type == PermitType.enr ? PermitType.tap : type;
+  if (project == ProjectCode.cl1) {
+    return 'ALS-LT1-${t == PermitType.tap ? 'Secxx' : 'EISxx'}-OPC-${t.code}-FRM';
+  }
+  return '${kProjects[project]!.prefix}-PMG-FRM-${t.code}';
+}
+
+/// Revision of the issued paper form. Change it only together with the
+/// contents of the form.
+String formRev(ProjectCode project, PermitType type) =>
+    type == PermitType.swap && project != ProjectCode.cl1 ? 'Rev A' : 'Rev B';
 
 ProjectCode projectFromPrefix(String? prefix) {
   return switch (prefix?.toUpperCase()) {
@@ -231,6 +245,7 @@ const List<String> kTapEhsPermits = [
   'Work at height',
   'Lifting',
   'Excavation',
+  'Confined space',
   'Other',
 ];
 
@@ -240,6 +255,7 @@ const List<String> kGwpEhsPermits = [
   'Work at height',
   'Lifting',
   'Electrical',
+  'Confined space',
   'Other',
 ];
 

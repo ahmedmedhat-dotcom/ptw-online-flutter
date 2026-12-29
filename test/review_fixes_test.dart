@@ -311,4 +311,17 @@ void main() {
     expect(c.state.draftTemplateFields!['workersPhotos'], hasLength(1));
     expect(c.state.draftTemplateFields!.containsKey('ehsPhotos'), isFalse);
   });
+
+  test('EHS permit on the form: its number, or that it is attached', () {
+    const f = {
+      'ehsP': {'Hot work': '', 'Excavation': 'EX-031', 'Other': 'Diving'},
+      'ehsPhotos': {
+        'Hot work': ['data:image/png;base64,AA'],
+      },
+    };
+    expect(PdfFormShared.ehsPermitLabel(f, 'Hot work'), 'Hot work No. (attached)');
+    expect(PdfFormShared.ehsPermitLabel(f, 'Excavation'), 'Excavation No. EX-031');
+    expect(PdfFormShared.ehsPermitLabel(f, 'Other'), 'Other: Diving');
+    expect(PdfFormShared.ehsPermitLabel(f, 'Lifting'), 'Lifting No. _____');
+  });
 }

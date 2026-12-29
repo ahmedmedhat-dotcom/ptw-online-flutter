@@ -493,17 +493,25 @@ const Map<String, String> kArabic = {
 
   // Register and lists
   'Permit register · {}': 'سجل التصاريح · {}',
-  'Every permit is entered here automatically with its number when it is issued, and updated when it is suspended, cancelled or closed (Annex E).':
-      'كل تصريح يُسجَّل هنا تلقائيًا برقمه عند إصداره، ويُحدَّث عند إيقافه أو إلغائه أو إغلاقه (Annex E).',
+  'Every permit is entered here automatically with its number when it is issued, and updated when it is suspended, cancelled or closed (Annex D).':
+      'كل تصريح يُسجَّل هنا تلقائيًا برقمه عند إصداره، ويُحدَّث عند إيقافه أو إلغائه أو إغلاقه (Annex D).',
   'Verify #CODE': 'تحقق من #CODE',
+  'Sector code *': 'كود القطاع *',
+  'Building code *': 'كود المبنى *',
+  'Sector code': 'كود القطاع',
+  'Building code': 'كود المبنى',
+  'Like Sec01. It goes into the permit number.':
+      'مثل Sec01، ويدخل في رقم التصريح.',
+  'Like EIS01, SER01 or L001. It goes into the permit number.':
+      'مثل EIS01 أو SER01 أو L001، ويدخل في رقم التصريح.',
   'Register copied – paste it into Excel':
       'تم نسخ السجل – الصقه في Excel',
   'Copy register as CSV': 'نسخ السجل CSV',
   '{} Permit Register': 'سجل تصاريح {}',
-  'Export CSV for Excel': 'تصدير CSV لبرنامج Excel',
+  'Export Excel register': 'تصدير السجل Excel',
   'No permit issued yet.': 'لم يصدر أي تصريح بعد.',
-  'Showing {} of {} · the CSV export has all of them':
-      'المعروض {} من {} · ملف CSV به الكل',
+  'Showing {} of {} · the Excel register has all of them':
+      'المعروض {} من {} · ملف Excel به الكل',
   'Show 50 more': 'عرض 50 أخرى',
   'Register events': 'أحداث السجل',
   'No events yet.': 'لا توجد أحداث بعد.',
@@ -552,8 +560,15 @@ const Map<String, String> kArabic = {
   'Photo {}': 'صورة {}',
   'Open photo': 'فتح الصورة',
   'Remove photo': 'حذف الصورة',
-  'Add photo': 'أضف صورة',
-  'Add another': 'أضف صورة أخرى',
+  'Upload': 'ارفع',
+  'Upload another': 'ارفع كمان',
+  'Which permit': 'أي تصريح',
+  'Upload photo before': 'ارفع صورة قبل',
+  'Upload photo after': 'ارفع صورة بعد',
+  'Upload approved copy': 'ارفع النسخة المعتمدة',
+  'Upload block permit photo': 'ارفع صورة تصريح البلوك',
+  'Upload each selected EHS permit ("Other": also write which one)':
+      'ارفع كل تصريح EHS اخترته (و"أخرى": اكتب أي تصريح)',
   'Workers list – photos (up to {})':
       'كشف العمال – صور (بحد أقصى {})',
   'Required': 'مطلوب',
@@ -570,8 +585,8 @@ const Map<String, String> kArabic = {
   'Request sent to EHS': 'تم إرسال الطلب إلى EHS',
   'Revise & Resubmit · {}': 'تعديل وإعادة إرسال · {}',
   'New request · {}': 'طلب جديد · {}',
-  'Same fields and choices as the paper form {}-PMG-FRM-{}. You request it as the PIC. It goes to EHS{}, then {}.':
-      'نفس خانات واختيارات الفورم الورقي {}-PMG-FRM-{}. تطلبه بصفتك PIC. يذهب إلى EHS{}، ثم {}.',
+  'Same fields and choices as the paper form {}. You request it as the PIC. It goes to EHS{}, then {}.':
+      'نفس خانات واختيارات الفورم الورقي {}. تطلبه بصفتك PIC. يذهب إلى EHS{}، ثم {}.',
   ', then the Host': '، ثم Host',
   'the Host\'s Permit Manager': 'مدير تصاريح جهة Host',
   'the Permit Manager of the executing company':
@@ -686,15 +701,11 @@ const Map<String, String> kArabic = {
   'Select an option': 'اختر',
   'Select at least one option': 'اختر واحدًا على الأقل',
   'EHS permits': 'تصاريح EHS',
-  'Which / No.': 'النوع / الرقم',
   'No.': 'الرقم',
   ' No. {}': ' رقم {}',
-  'Add a photo or the number of each selected EHS permit ("Other": write which one)':
-      'أضف صورة أو رقم كل تصريح EHS مختار (في "أخرى": اكتب النوع)',
   'Item {}': 'بند {}',
   'Item': 'بند',
   'Condition before the work': 'الحالة قبل العمل',
-  'Photo before': 'صورة قبل',
   'Replace photo': 'تغيير الصورة',
 
   // Permit details
@@ -792,7 +803,6 @@ const Map<String, String> kArabic = {
   'Decision': 'القرار',
   'Conditions / approved dates and times':
       'الشروط / التواريخ والأوقات المعتمدة',
-  'Photo of the approved copy': 'صورة النسخة المعتمدة',
   'Enter the engineer\'s name': 'اكتب اسم المهندس',
   'Save decision': 'حفظ القرار',
   'Check the scope, MS and RA of your company and the team.':
@@ -900,7 +910,6 @@ const Map<String, String> kArabic = {
   'Block start': 'بداية البلوك',
   'Block end': 'نهاية البلوك',
   'Workers': 'العمال',
-  'Photo of the block permit': 'صورة تصريح البلوك',
   'Lookouts in position': 'المراقبون (Lookouts) في أماكنهم',
   'Block post, block permit No., end time and photo are needed':
       'مطلوب البلوك ورقم تصريح البلوك ووقت النهاية والصورة',
@@ -917,7 +926,6 @@ const Map<String, String> kArabic = {
   'Part 3 · condition of the area AFTER the work (compare with the photos before).':
       'الجزء 3 · حالة المكان بعد العمل (قارن بصور ما قبل العمل).',
   '{} · after the work': '{} · بعد العمل',
-  'Photo after': 'صورة بعد',
   'Damage': 'تلفيات',
   'Yes (see Part 3)': 'نعم (راجع الجزء 3)',
   'People, tools and materials removed; area left safe':
@@ -968,7 +976,6 @@ const Map<String, String> kArabic = {
   '{} · Planned: {}–{}': '{} · المخطط: {}–{}',
   'Confirmed start (HH:MM)': 'البداية المؤكدة (HH:MM)',
   'Confirmed end (HH:MM)': 'النهاية المؤكدة (HH:MM)',
-  'Block permit photo': 'صورة تصريح البلوك',
   'Confirm window': 'تأكيد الفترة',
   'OVERDUE · Handback needed': 'متأخر · مطلوب التسليم',
   'Planned': 'مخططة',

@@ -23,12 +23,12 @@ abstract final class TapPdfBuilder {
     final f = permit.fields;
     final enr = PtwEngine.enrOf(permit, allPermits);
     final bi = permit.bookins;
-    // PART 5 Daily Book-in / Book-out Log is the only book-in/out section and
-    // the last page of the TAP form: one page holds 31 lines (one per day);
-    // more book-ins continue on further log pages so no line is lost.
+    // PART 5 Daily Book-in / Book-out Log is the only book-in/out section: one
+    // page holds 31 lines (one per day); more book-ins continue on further
+    // log pages so no line is lost.
     const logRowsPerPage = 31;
     final logPages = bi.isEmpty ? 1 : (bi.length / logRowsPerPage).ceil();
-    final tapPages = 2 + logPages;
+    final tapPages = 1 + logPages;
     // The ENR Notice is part of the TAP: it is its last page; attached
     // photos follow it.
     final formPages = tapPages + (enr != null ? 1 : 0);
@@ -55,7 +55,7 @@ abstract final class TapPdfBuilder {
     final swapNo = (f['swap'] ?? '').toString();
 
     // -------------------------------------------------------------------------
-    // PAGE 1: Header + Title Block + PART 1 + PART 2 + PART 3
+    // PAGE 1: Header + Title Block + PARTS 1 to 4
     // -------------------------------------------------------------------------
     doc.addPage(
       pw.Page(
@@ -110,15 +110,13 @@ abstract final class TapPdfBuilder {
             ]),
             PdfFormShared.gridRow([
               (
-                12,
+                6,
                 PdfFormShared.labelValue(
                   'Requester (name / mobile): ',
-                  f['requester']?.toString() ?? permit.signatures['req']?.name,
+                  PdfFormShared.requesterLabel(permit),
                 ),
                 null,
               ),
-            ]),
-            PdfFormShared.gridRow([
               (
                 6,
                 PdfFormShared.labelValue(
@@ -127,8 +125,10 @@ abstract final class TapPdfBuilder {
                 ),
                 null,
               ),
+            ]),
+            PdfFormShared.gridRow([
               (
-                3,
+                4,
                 PdfFormShared.labelValue(
                   'No. of workers: ',
                   f['workers']?.toString(),
@@ -136,10 +136,23 @@ abstract final class TapPdfBuilder {
                 null,
               ),
               (
-                3,
+                4,
                 PdfFormShared.labelValue(
                   'No. of lookouts: ',
                   f['lookouts']?.toString(),
+                ),
+                null,
+              ),
+              (
+                4,
+                pw.Wrap(
+                  spacing: 10,
+                  crossAxisAlignment: pw.WrapCrossAlignment.center,
+                  children: [
+                    pw.Text('Shift:', style: OfficialFormStyles.baseText(size: 7.8)),
+                    PdfFormShared.checkBox(shift == 'Day', 'Day'),
+                    PdfFormShared.checkBox(shift == 'Night', 'Night'),
+                  ],
                 ),
                 null,
               ),
@@ -267,21 +280,6 @@ abstract final class TapPdfBuilder {
               ),
             ]),
             PdfFormShared.dateRowBox(f),
-            PdfFormShared.gridRow([
-              (
-                12,
-                pw.Wrap(
-                  spacing: 10,
-                  crossAxisAlignment: pw.WrapCrossAlignment.center,
-                  children: [
-                    pw.Text('Shift:', style: OfficialFormStyles.baseText(size: 7.8)),
-                    PdfFormShared.checkBox(shift == 'Day', 'Day'),
-                    PdfFormShared.checkBox(shift == 'Night', 'Night'),
-                  ],
-                ),
-                null,
-              ),
-            ]),
             PdfFormShared.fullWidthBar('ENR requirement according to distance d', light: true),
             PdfFormShared.gridRow([
               (2, PdfFormShared.checkBox(enrReq == 'None', 'None'), null),
@@ -301,9 +299,17 @@ abstract final class TapPdfBuilder {
             PdfFormShared.gridRow([
               (
                 6,
-                PdfFormShared.labelValue(
-                  'ENR Notice No.: ',
-                  enr?.number ?? '${proj.prefix}-ENR-______',
+                pw.Wrap(
+                  spacing: 10,
+                  crossAxisAlignment: pw.WrapCrossAlignment.center,
+                  children: [
+                    pw.Text('ENR Notice:', style: OfficialFormStyles.baseText(size: 7.8)),
+                    PdfFormShared.checkBox(enr != null, 'Attached'),
+                    PdfFormShared.checkBox(
+                      enr == null && enrReq == 'None',
+                      'Not required',
+                    ),
+                  ],
                 ),
                 null,
               ),
@@ -325,7 +331,10 @@ abstract final class TapPdfBuilder {
                 12,
                 pw.Text(
                   kAppendix4TapNote,
-                  style: OfficialFormStyles.smallText(italic: true),
+                  style: OfficialFormStyles.smallText(
+                    italic: true,
+                    color: OfficialFormStyles.noteText,
+                  ),
                 ),
                 OfficialFormStyles.noteYellow,
               ),
@@ -395,44 +404,18 @@ abstract final class TapPdfBuilder {
             ]),
             pw.SizedBox(height: 3.5 * PdfPageFormat.mm),
             PdfFormShared.approvalTable(permit),
-        ]),
-      ),
-    );
-
-    // -------------------------------------------------------------------------
-    // PAGE 2: Header + PART 4 Weekly Renewal + PART 6 Closure
-    // -------------------------------------------------------------------------
-    doc.addPage(
-      pw.Page(
-        pageFormat: PdfPageFormat.a4,
-        margin: OfficialFormStyles.pageMargin,
-        build: (_) => PdfFormShared.sheet([
-            ...PdfFormShared.sheetHeader(
-              permit: permit,
-              logos: logos,
-              pageNumber: 2,
-              totalPages: totalPages,
-              onlyTopHeader: true,
-            ),
+            pw.SizedBox(height: 3 * PdfPageFormat.mm),
             PdfFormShared.weeklyRenewalTable(
               permit,
               4,
               'routine works without cut line / slackness only – max 1 month',
             ),
-            pw.SizedBox(height: 4 * PdfPageFormat.mm),
-            PdfFormShared.closureTable(
-              permit,
-              6,
-              'people, equipment and materials removed; track clear and safe.',
-              footNote:
-                  'This permit is not valid without the EHS permits and the approved ENR Notice written above. Keep it on site.',
-            ),
         ]),
       ),
     );
 
     // -------------------------------------------------------------------------
-    // LAST TAP PAGE(S): PART 5 Daily Book-in / Book-out Log
+    // PAGE 2 (and more when full): PART 5 Daily Log; PART 6 Closure at the end
     // -------------------------------------------------------------------------
     for (var page = 0; page < logPages; page++) {
       final from = page * logRowsPerPage;
@@ -448,14 +431,24 @@ abstract final class TapPdfBuilder {
               ...PdfFormShared.sheetHeader(
                 permit: permit,
                 logos: logos,
-                pageNumber: 3 + page,
+                pageNumber: 2 + page,
                 totalPages: totalPages,
+                continued: true,
               ),
               PdfFormShared.bookInTable(
                 rows,
-                'PART 5 · DAILY BOOK-IN / BOOK-OUT LOG – one line per day; TAP No. as above',
-                note: kTapBookInInstructions,
+                'PART 5 · DAILY BOOK-IN / BOOK-OUT LOG – photo of the block permit sent to the Permit Manager; book-out BEFORE the block end time – one line per day',
               ),
+              if (page == logPages - 1) ...[
+                pw.SizedBox(height: 3 * PdfPageFormat.mm),
+                PdfFormShared.closureTable(
+                  permit,
+                  6,
+                  'people, equipment and materials removed; track clear and safe.',
+                  footNote:
+                      'This permit is not valid without the EHS permits and the approved ENR Notice (if needed). Keep it on site.',
+                ),
+              ],
           ]),
         ),
       );

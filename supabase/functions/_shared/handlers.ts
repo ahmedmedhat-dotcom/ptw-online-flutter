@@ -4,7 +4,7 @@
 
 import {
   type Actor, type Json, type PermitJson, type Role, ROLES,
-  checkChange, isEnrCurrent, pmOf, randomToken, serverCode, setAtPath, sha256Hex, stampTimes, stripServerFields, tapScope,
+  checkChange, isEnrCurrent, permitNumber, pmOf, randomToken, serverCode, setAtPath, sha256Hex, stampTimes, stripServerFields, tapScope,
 } from './policy.ts';
 
 export const LINK_TTL_MS = 7 * 24 * 3600 * 1000;
@@ -268,7 +268,7 @@ async function save(db: Db, userId: string, actor: Actor, project: string, items
     const data: PermitJson = structuredClone(next);
     keepServerMeta(old, data);
     if (check.assignNumber) {
-      data.number = await db.nextNumber(project, data.type);
+      data.number = permitNumber(data, await db.nextNumber(project, data.type));
     } else if (old?.number) {
       data.number = old.number;
     } else {

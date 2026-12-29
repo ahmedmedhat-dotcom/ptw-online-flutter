@@ -118,7 +118,7 @@ class _PermitsListDetailViewState extends ConsumerState<PermitsListDetailView> {
     ).length;
 
     final emptyMsg = widget.tasksOnly
-        ? 'Nothing waits for ${state.role.label} in ${proj.prefix}. Switch “Acting as” to see another role\'s tasks.'
+        ? 'Nothing waits for ${state.role.label} in ${proj.name}. Switch “Acting as” to see another role\'s tasks.'
         : 'No permits match.';
 
     return LayoutBuilder(
@@ -150,7 +150,7 @@ class _PermitsListDetailViewState extends ConsumerState<PermitsListDetailView> {
                   style: tt.displaySmall,
                 ),
                 Text(
-                  proj.prefix,
+                  proj.name,
                   style: tt.headlineMedium?.copyWith(color: cs.onSurfaceVariant),
                 ),
                 if (widget.tasksOnly)

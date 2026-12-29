@@ -21,9 +21,8 @@ class PdfPreviewScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final proj = kProjects[permit.project]!;
     final title =
-        '${permit.displayLabel} · ${proj.prefix}-PMG-FRM-${permit.type.code} Rev A';
+        '${permit.displayLabel} · ${formCode(permit.project, permit.type)} ${formRev(permit.project, permit.type)}';
     final fileName =
         '${(permit.number ?? permit.ref ?? permit.id).replaceAll(' ', '_')}.pdf';
 

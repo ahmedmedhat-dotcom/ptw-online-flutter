@@ -1017,7 +1017,7 @@ class PtwController extends StateNotifier<PtwState> {
       status: 'ehs',
       updated: now,
       fields: fields,
-      // One act of the PIC fills the Requester and the PIC box of the form.
+      // One act of the PIC is both the request and the PIC's approval.
       signatures: {'req': sig, 'pic': sig},
       log: [_logEntry(now, 'Request submitted')],
     );
@@ -1444,6 +1444,7 @@ class PtwController extends StateNotifier<PtwState> {
       permit.project,
       permit.type,
       state.permits,
+      fields: permit.fields,
     );
     final sig =
         _buildStampedSig(formFields: permit.fields, sign: sign, timestamp: now);

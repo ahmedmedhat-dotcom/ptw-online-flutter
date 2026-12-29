@@ -1064,10 +1064,10 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                               if (img != null)
                                 setState(() => _enrAppPhoto = img);
                             },
-                            icon: const Icon(Icons.add_a_photo_outlined,
+                            icon: const Icon(Icons.upload_outlined,
                                 size: 18),
                             label: Text(_enrAppPhoto == null
-                                ? 'Photo of the approved copy'
+                                ? 'Upload approved copy'
                                 : 'Replace photo'),
                           ),
                           if (decPhoto != null) ...[
@@ -1992,11 +1992,11 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                       final img = await _pickImage();
                       if (img != null) setState(() => _bPhoto = img);
                     },
-                    icon: const Icon(Icons.add_a_photo_outlined, size: 18),
+                    icon: const Icon(Icons.upload_outlined, size: 18),
                     label: Text(
                       needEnr
-                          ? 'Photo of the block permit *'
-                          : 'Photo of the block permit',
+                          ? 'Upload block permit photo *'
+                          : 'Upload block permit photo',
                     ),
                   ),
                   if (bpImg != null) ...[
@@ -2175,8 +2175,8 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                             setState(() => _condAfterPhotos[i] = img);
                           }
                         },
-                        icon: const Icon(Icons.add_a_photo_outlined, size: 18),
-                        label: const Text('Photo after'),
+                        icon: const Icon(Icons.upload_outlined, size: 18),
+                        label: const Text('Upload photo after'),
                       ),
                       if (PtwImageHelper.decodeDataUrl(_condAfterPhotos[i]) !=
                           null) ...[
@@ -2522,6 +2522,7 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
       addKv('No. of workers', p.strField('workers'));
       addKv('No. of lookouts', p.strField('lookouts'));
       addHeader('Location');
+      addKv('Sector code', p.strField('numCode'));
       addKv('Line / section', p.strField('line'), typed: true);
       addKv('Station', p.strField('station'), typed: true);
       addKv('Track', p.strField('track'));
@@ -2589,6 +2590,7 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
           PtwFormatters.fmtDateDmy(p.strField('reqDate'), fallback: ''));
       addKv('PIC (name / mobile)', PtwEngine.picLabel(p.fields));
       addKv('No. of workers', p.strField('workers'));
+      addKv('Building code', p.strField('numCode'));
       addKv('Building', p.strField('building'), typed: true);
       addKv('Level', p.strField('level'));
       addKv('Room name / No.', p.strField('room'), typed: true);
@@ -2644,6 +2646,7 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
         addKv('Subcontractor works for', p.strField('workFor'));
       }
       addHeader('PART 1 · GUEST REQUEST');
+      addKv('Building code', p.strField('numCode'));
       addKv('Building / location', p.strField('building'), typed: true);
       addKv('Room name / No. (or KP)', p.strField('room'), typed: true);
       addKv('Guest PIC (name / mobile)', PtwEngine.picLabel(p.fields));
@@ -2911,9 +2914,9 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
                           final img = await _pickImage();
                           if (img != null) setDialogState(() => bpPhoto = img);
                         },
-                        icon: const Icon(Icons.add_a_photo_outlined, size: 18),
+                        icon: const Icon(Icons.upload_outlined, size: 18),
                         label: Text(bpPhoto == null
-                            ? 'Block permit photo'
+                            ? 'Upload block permit photo'
                             : 'Replace photo'),
                       ),
                       if (photoBytes != null) ...[

@@ -52,7 +52,7 @@ abstract final class GwpPdfBuilder {
                 8,
                 PdfFormShared.labelValue(
                   'Requester (name / mobile): ',
-                  f['requester']?.toString() ?? permit.signatures['req']?.name,
+                  PdfFormShared.requesterLabel(permit),
                 ),
                 null,
               ),
@@ -67,7 +67,7 @@ abstract final class GwpPdfBuilder {
             ]),
             PdfFormShared.gridRow([
               (
-                8,
+                6,
                 PdfFormShared.labelValue(
                   'PIC (name / mobile): ',
                   PtwEngine.picLabel(f),
@@ -75,7 +75,7 @@ abstract final class GwpPdfBuilder {
                 null,
               ),
               (
-                4,
+                6,
                 PdfFormShared.labelValue(
                   'No. of workers: ',
                   f['workers']?.toString(),

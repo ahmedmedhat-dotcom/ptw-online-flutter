@@ -78,7 +78,13 @@ abstract final class CsvRegisterExporter {
     final issued = allPermits
         .where((p) => p.project == project && p.number != null && p.number!.isNotEmpty)
         .toList()
-      ..sort((a, b) => (a.number ?? '').compareTo(b.number ?? ''));
+      ..sort((a, b) {
+        // By type, then running number (LOT 1 numbers also name the sector).
+        final t = a.type.code.compareTo(b.type.code);
+        return t != 0
+            ? t
+            : PtwEngine.chronoOf(a.number).compareTo(PtwEngine.chronoOf(b.number));
+      });
 
     return issued.map((p) {
       final enr = p.type == PermitType.tap ? PtwEngine.enrOf(p, allPermits) : null;

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import '../core/config/ptw_config.dart';
 import '../core/utils/kp_parser.dart';
 import '../data/models/permit_models.dart';
@@ -896,22 +898,63 @@ abstract final class PtwEngine {
     return null;
   }
 
+  /// LOT 1 permit numbers name the sector (TAP) or the building (GWP, SWAP),
+  /// see section 13 of its procedure. The PIC gives it as `numCode`.
+  static bool asksNumberCode(ProjectCode project, PermitType type) =>
+      project == ProjectCode.cl1 && type != PermitType.enr;
+
+  /// `sec 1` -> `Sec01`, `eis1` -> `EIS01`, `l-3` -> `L003`; null when it is
+  /// not a code for this permit type. Mirrors `NUM_CODE` in `policy.ts`.
+  static String? numberCode(PermitType type, String raw) {
+    final m = RegExp(
+      type == PermitType.tap
+          ? r'^(sec)[\s-]*(\d{1,2})$'
+          : r'^(?:(eis|ser)[\s-]*(\d{1,2})|(l)[\s-]*(\d{1,3}))$',
+      caseSensitive: false,
+    ).firstMatch(raw.trim());
+    if (m == null) return null;
+    if (type == PermitType.tap) return 'Sec${m[2]!.padLeft(2, '0')}';
+    return m[3] != null
+        ? 'L${m[4]!.padLeft(3, '0')}'
+        : '${m[1]!.toUpperCase()}${m[2]!.padLeft(2, '0')}';
+  }
+
+  /// A permit number without its last four digits. [blankCode] is for the
+  /// empty number box of a form whose code is not known.
+  static String numberPrefix(
+    ProjectCode project,
+    PermitType type,
+    Map<String, dynamic> fields, {
+    bool blankCode = false,
+  }) {
+    if (asksNumberCode(project, type)) {
+      final code = numberCode(type, (fields['numCode'] ?? '').toString()) ??
+          (blankCode ? (type == PermitType.tap ? 'Secxx' : 'EISxx') : null);
+      if (code != null) return 'ALS-LT1-$code-OPC-${type.code}-FRM-';
+    }
+    return '${kProjects[project]!.prefix}-${type.code}-';
+  }
+
+  static final _chrono = RegExp(r'-(\d+)$');
+
+  /// The running number at the end of a permit number (0 without one).
+  static int chronoOf(String? number) =>
+      int.tryParse(_chrono.firstMatch(number ?? '')?.group(1) ?? '') ?? 0;
+
+  /// One running number per project and type, whatever the sector or building.
+  /// On the server the number comes from `next_permit_number` instead.
   static String nextPermitNumber(
     ProjectCode project,
     PermitType type,
-    List<Permit> all,
-  ) {
-    final prefix = '${kProjects[project]!.prefix}-${type.code}-';
+    List<Permit> all, {
+    Map<String, dynamic> fields = const {},
+  }) {
     var maxNum = 0;
     for (final p in all) {
-      if (p.project != project) continue;
-      final numStr = p.number;
-      if (numStr != null && numStr.startsWith(prefix)) {
-        final tail = int.tryParse(numStr.substring(prefix.length)) ?? 0;
-        if (tail > maxNum) maxNum = tail;
-      }
+      if (p.project != project || p.type != type) continue;
+      maxNum = math.max(maxNum, chronoOf(p.number));
     }
-    return '$prefix${(maxNum + 1).toString().padLeft(4, '0')}';
+    return '${numberPrefix(project, type, fields)}${(maxNum + 1).toString().padLeft(4, '0')}';
   }
 
   /// `todoForRole` for many permits at once. Indexes the ENR Notices by TAP

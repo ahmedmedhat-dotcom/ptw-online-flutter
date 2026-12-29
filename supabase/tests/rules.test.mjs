@@ -8,7 +8,7 @@ const c = (x) => structuredClone(x);
 const name = (r) => `Sample ${r}`;
 const sig = (r, t = 5) => ({ n: name(r), r, t });
 const fresh = (r, t = 5) => ({ ...sig(r, t), img: 'data:image/png;base64,AAAA', hand: true });
-const F = { enrReq: 'Cut line', track: 'UP', kpFrom: '12+000', kpTo: '13+000', dateFrom: '2026-12-20', dateTo: '2026-12-30', timeFrom: '08:00', timeTo: '16:00' };
+const F = { numCode: 'Sec01', enrReq: 'Cut line', track: 'UP', kpFrom: '12+000', kpTo: '13+000', dateFrom: '2026-12-20', dateTo: '2026-12-30', timeFrom: '08:00', timeTo: '16:00' };
 const tap = (x = {}) => ({
   id: 'permit0001', project: 'CL1', type: 'TAP', status: 'open', number: 'CL1-TAP-0001', f: { ...F },
   sig: {}, bookins: [], dailyWindows: [], renewals: [], log: [], ...x,
@@ -213,7 +213,7 @@ test('only the PIC who requested the permit books in and out', () => {
 test('daily working time is required and at most 12 hours, for every type', () => {
   for (const type of ['TAP', 'GWP', 'SWAP']) {
     const make = (timeFrom, timeTo) => tap({
-      type, status: 'ehs', number: undefined, f: { ...F, timeFrom, timeTo }, sig: { req: sig('PIC'), pic: sig('PIC') },
+      type, status: 'ehs', number: undefined, f: { ...F, numCode: type === 'TAP' ? 'Sec01' : 'EIS01', timeFrom, timeTo }, sig: { req: sig('PIC'), pic: sig('PIC') },
     });
     for (const [a, b] of [['08:00', '20:00'], ['20:00', '08:00'], ['23:30', '02:00']]) accepted(null, make(a, b), 'PIC');
     for (const [a, b] of [['08:00', '08:00'], ['08:00', '20:01'], ['20:00', '08:30']]) refused(/12 hours/, null, make(a, b), 'PIC');

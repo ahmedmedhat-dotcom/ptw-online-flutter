@@ -7,6 +7,7 @@ environment:
   sdk: ">=3.5.0 <4.0.0"
 
 dependencies:
+  archive: ^4.7.1
   barcode: ^2.2.9
   bidi: ^2.0.13
   crypto: ^3.0.6
@@ -36,6 +37,8 @@ flutter:
     - assets/logos/alstom.png
     - assets/logos/rowad.png
     - assets/logos/cp.png
+    # The official Excel permit register of each project, filled on export
+    - assets/register/
     - assets/fonts/Roboto-Regular.ttf
     - assets/fonts/Roboto-Bold.ttf
     - assets/fonts/Roboto-Italic.ttf

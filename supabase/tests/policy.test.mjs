@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  checkChange, pmOf, needsEnr, collectSignatures, serverCode, hmacHex, stripServerFields, setAtPath,
+  checkChange, permitNumber, pmOf, needsEnr, collectSignatures, serverCode, hmacHex, stripServerFields, setAtPath,
 } from '../functions/_shared/policy.ts';
 
 const clone = (x) => structuredClone(x);
@@ -13,7 +13,7 @@ const fresh = (n, r, t) => ({ ...sig(n, r, t), img: 'data:image/png;base64,AAAA'
 function gwp(extra = {}) {
   return {
     id: 'permit0001', project: 'CL1', type: 'GWP', status: 'pic',
-    f: { company: 'ALSTOM', workFor: 'ALSTOM', title: 'Sample work', dateFrom: '2026-12-20', dateTo: '2026-12-27', timeFrom: '08:00', timeTo: '16:00' },
+    f: { company: 'ALSTOM', workFor: 'ALSTOM', title: 'Sample work', numCode: 'EIS01', dateFrom: '2026-12-20', dateTo: '2026-12-27', timeFrom: '08:00', timeTo: '16:00' },
     sig: { req: sig('Sample Requester', 'REQ', 1) },
     bookins: [], renewals: [], log: [],
     ...extra,
@@ -34,6 +34,28 @@ test('pmOf / needsEnr mirror the app engine', () => {
 
 const requested = (extra = {}) => gwp({
   status: 'ehs', sig: { req: sig('Sample PIC', 'PIC', 1), pic: sig('Sample PIC', 'PIC', 1) }, ...extra,
+});
+
+test('LOT 1 permits need a sector or building code, other projects do not', () => {
+  const pic = actor('PIC', 'Sample PIC');
+  const make = (project, type, numCode) => checkChange({ old: null, actor: pic,
+    next: requested({ project, type, f: { ...gwp().f, kpFrom: '12+000', kpTo: '13+000', numCode } }) });
+  for (const [type, code] of [['TAP', 'Sec01'], ['GWP', 'EIS01'], ['GWP', 'SER12'], ['SWAP', 'L003']]) {
+    assert.equal(make('CL1', type, code).ok, true, `${type} ${code}`);
+  }
+  for (const [type, code] of [['TAP', undefined], ['TAP', 'EIS01'], ['TAP', 'sec01'], ['GWP', 'Sec01'], ['GWP', 'EIS01-X'], ['SWAP', '']]) {
+    assert.match(make('CL1', type, code).error ?? '', /code/, `${type} ${code}`);
+  }
+  assert.equal(make('CL2', 'TAP', undefined).ok, true);
+});
+
+test('permitNumber: LOT 1 format of the procedure, others unchanged', () => {
+  const p = (project, type, numCode) => ({ ...gwp(), project, type, f: { numCode } });
+  assert.equal(permitNumber(p('CL1', 'TAP', 'Sec01'), 'CL1-TAP-0012'), 'ALS-LT1-Sec01-OPC-TAP-FRM-0012');
+  assert.equal(permitNumber(p('CL1', 'SWAP', 'EIS01'), 'CL1-SWAP-0001'), 'ALS-LT1-EIS01-OPC-SWAP-FRM-0001');
+  assert.equal(permitNumber(p('CL1', 'TAP'), 'CL1-TAP-0012'), 'CL1-TAP-0012', 'request sent before the code');
+  assert.equal(permitNumber(p('CL1', 'ENR', 'Sec01'), 'CL1-ENR-0001'), 'CL1-ENR-0001');
+  assert.equal(permitNumber(p('CL2', 'TAP', 'Sec01'), 'CL2-TAP-0001'), 'CL2-TAP-0001');
 });
 
 test('only the PIC creates, sent to EHS, without a number', () => {

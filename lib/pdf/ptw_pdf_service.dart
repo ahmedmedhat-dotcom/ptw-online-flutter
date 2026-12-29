@@ -25,7 +25,7 @@ abstract final class PtwPdfService {
     final logos = logosOverride ?? await PdfLogoBundle.loadFromAssets();
     final doc = pw.Document(
       theme: logos.theme,
-      title: '${permit.displayLabel} · ${kProjects[permit.project]!.prefix}-PMG-FRM-${permit.type.code} Rev A',
+      title: '${permit.displayLabel} · ${formCode(permit.project, permit.type)} ${formRev(permit.project, permit.type)}',
       author: 'ALSTOM PTW Online',
     );
 
@@ -80,6 +80,7 @@ abstract final class PtwPdfService {
               ),
               pw.SizedBox(height: 6),
               pw.Expanded(child: pw.Center(child: _photo(image))),
+              PdfFormShared.footer(),
             ],
           ),
         ),

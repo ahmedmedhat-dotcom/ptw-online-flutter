@@ -66,7 +66,7 @@ before(async () => {
 test('GWP: PIC request -> EHS -> PM issue, server numbers and #CODEs', async () => {
   const p = {
     id: 'gwp0000001', project: 'CL1', type: 'GWP', status: 'ehs',
-    f: { company: 'ALSTOM', workFor: 'ALSTOM', desc: 'Sample cable pulling', ...DATES },
+    f: { company: 'ALSTOM', workFor: 'ALSTOM', numCode: 'EIS01', desc: 'Sample cable pulling', ...DATES },
     sig: { req: { ...sig('pic', 1), v: 'FAKE01' }, pic: sig('pic', 1) }, bookins: [], renewals: [], log: [log('pic', 1, 'Request submitted')],
   };
   let r = await save('pic', [p]);
@@ -89,7 +89,7 @@ test('GWP: PIC request -> EHS -> PM issue, server numbers and #CODEs', async () 
   n.sig.pm = fresh('pma', 4);
   r = await save('pma', [n]);
   assert.equal(r.status, 200, JSON.stringify(r.body));
-  assert.equal(store[p.id].permit.number, 'CL1-GWP-0001', 'server number, client value ignored');
+  assert.equal(store[p.id].permit.number, 'ALS-LT1-EIS01-OPC-GWP-FRM-0001', 'server number, client value ignored');
   assert.equal(store[p.id].version, 3);
 });
 
@@ -122,7 +122,7 @@ test('wrong role, missing membership, missing token, stale version', async () =>
 test('TAP + two-stage external ENR, then issue', async () => {
   const tap = {
     id: 'tap0000001', project: 'CL1', type: 'TAP', status: 'ehs',
-    f: { company: 'RME', enrReq: 'Cut line', track: 'UP', line: 'Sample line', kpFrom: '12+000', kpTo: '13+000', ...DATES,
+    f: { company: 'RME', numCode: 'Sec01', enrReq: 'Cut line', track: 'UP', line: 'Sample line', kpFrom: '12+000', kpTo: '13+000', ...DATES,
       workersPhotos: ['data:image/jpeg;base64,' + 'W'.repeat(3000)] },
     sig: { req: sig('pic', 10), pic: sig('pic', 10) }, bookins: [], renewals: [], log: [],
   };
@@ -217,7 +217,7 @@ test('TAP + two-stage external ENR, then issue', async () => {
   n = cur(tap.id); n.status = 'open'; n.dailyWindows = [{ id: 'w1', date: '2026-12-21', ps: '08:00', pe: '14:00', st: 'planned' }]; n.sig.pm = fresh('pmp', 20);
   r = await save('pmp', [n]);
   assert.equal(r.status, 200, JSON.stringify(r.body));
-  assert.equal(store[tap.id].permit.number, 'CL1-TAP-0001');
+  assert.equal(store[tap.id].permit.number, 'ALS-LT1-Sec01-OPC-TAP-FRM-0001');
 });
 
 test('no second ENR notice once the TAP is issued', async () => {
@@ -244,7 +244,7 @@ test('photos and drawings are stored once, outside the permit', async () => {
   const drawing = 'data:image/png;base64,' + 'C'.repeat(3000);
   const p = {
     id: 'gwpimg0001', project: 'CL1', type: 'GWP', status: 'ehs',
-    f: { company: 'ALSTOM', workFor: 'ALSTOM', desc: 'Sample photo test', photos: [photo], ...DATES },
+    f: { company: 'ALSTOM', workFor: 'ALSTOM', numCode: 'EIS01', desc: 'Sample photo test', photos: [photo], ...DATES },
     sig: { req: { ...sig('pic', 40), img: drawing }, pic: { ...sig('pic', 40), img: drawing } }, bookins: [], renewals: [], log: [log('pic', 40, 'Request submitted')],
   };
   let r = await save('pic', [p]);

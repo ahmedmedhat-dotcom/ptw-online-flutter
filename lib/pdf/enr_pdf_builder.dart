@@ -22,7 +22,6 @@ abstract final class EnrPdfBuilder {
     int pageNumber = 1,
     int totalPages = 1,
   }) {
-    final proj = kProjects[permit.project]!;
     final f = permit.fields;
     final linkedTap = permit.tapId != null
         ? allPermits.where((x) => x.id == permit.tapId).firstOrNull
@@ -74,7 +73,7 @@ abstract final class EnrPdfBuilder {
     final linkedTapText = linkedTap?.number ??
         (linkedTap?.ref != null
             ? 'Request ${linkedTap!.ref}'
-            : '${proj.prefix}-TAP-______');
+            : '${PtwEngine.numberPrefix(permit.project, PermitType.tap, linkedTap?.fields ?? const {}, blankCode: true)}____');
 
     doc.addPage(
       pw.Page(
@@ -86,12 +85,27 @@ abstract final class EnrPdfBuilder {
               logos: logos,
               pageNumber: pageNumber,
               totalPages: totalPages,
+              onlyTopHeader: true,
             ),
+            pw.Container(
+              color: OfficialFormStyles.navyBar,
+              padding: const pw.EdgeInsets.symmetric(vertical: 5),
+              child: pw.Text(
+                'ENR NOTICE (IFADA)',
+                textAlign: pw.TextAlign.center,
+                style: OfficialFormStyles.baseText(
+                  size: 10.5,
+                  bold: true,
+                  color: OfficialFormStyles.white,
+                ),
+              ),
+            ),
+            pw.SizedBox(height: 3 * PdfPageFormat.mm),
             PdfFormShared.gridRow([
               (
                 8,
                 PdfFormShared.labelValue(
-                  'Linked TAP No. (completed): ',
+                  'TAP No. (Parts 1 and 2 completed): ',
                   linkedTapText,
                 ),
                 null,
@@ -106,7 +120,8 @@ abstract final class EnrPdfBuilder {
               ),
             ]),
             PdfFormShared.fullWidthBar(
-              'PART 1 · REQUEST (prepared by the Permit Manager)',
+              'A · REQUEST (prepared by the Permit Manager)',
+              color: OfficialFormStyles.enrBar,
             ),
             PdfFormShared.gridRow([
               (
@@ -295,7 +310,10 @@ abstract final class EnrPdfBuilder {
               ),
             ], height: 28),
             pw.SizedBox(height: 3.5 * PdfPageFormat.mm),
-            PdfFormShared.fullWidthBar('PART 2 · ENDORSEMENT OF THE ENR RESIDENT ENGINEER'),
+            PdfFormShared.fullWidthBar(
+              'B · ENDORSEMENT OF THE ENR RESIDENT ENGINEER',
+              color: OfficialFormStyles.enrBar,
+            ),
             PdfFormShared.gridRow([
               (
                 12,
@@ -360,7 +378,8 @@ abstract final class EnrPdfBuilder {
             ]),
             pw.SizedBox(height: 3.5 * PdfPageFormat.mm),
             PdfFormShared.fullWidthBar(
-              'PART 3 · APPROVAL OF THE ENR TRACK ENGINEERING ENGINEER',
+              'C · APPROVAL OF THE ENR TRACK ENGINEERING ENGINEER',
+              color: OfficialFormStyles.enrBar,
             ),
             PdfFormShared.gridRow([
               (

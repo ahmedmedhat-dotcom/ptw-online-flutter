@@ -8,6 +8,7 @@ import '../core/config/ptw_config.dart';
 import '../core/services/image_compressor.dart';
 import '../core/utils/kp_parser.dart';
 import '../data/models/permit_models.dart';
+import '../domain/ptw_engine.dart';
 import '../theme/alstom_brand_theme.dart';
 import 'official_form_styles.dart';
 
@@ -68,19 +69,51 @@ abstract final class PdfFormShared {
   /// The content of one form page. Rows grow with long texts; if they no
   /// longer fit, the whole page is made smaller so that nothing is cut off.
   static pw.Widget sheet(List<pw.Widget> children) => pw.LayoutBuilder(
-        builder: (_, box) => pw.FittedBox(
-          fit: pw.BoxFit.scaleDown,
-          alignment: pw.Alignment.topCenter,
-          child: pw.SizedBox(
-            width: box!.maxWidth,
-            child: pw.Column(
-              mainAxisSize: pw.MainAxisSize.min,
-              crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-              children: children,
+        builder: (_, box) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+          children: [
+            pw.Expanded(
+              child: pw.FittedBox(
+                fit: pw.BoxFit.scaleDown,
+                alignment: pw.Alignment.topCenter,
+                child: pw.SizedBox(
+                  width: box!.maxWidth,
+                  child: pw.Column(
+                    mainAxisSize: pw.MainAxisSize.min,
+                    crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+                    children: children,
+                  ),
+                ),
+              ),
             ),
-          ),
+            footer(),
+          ],
         ),
       );
+
+  /// Printed at the bottom of every page.
+  static pw.Widget footer() => pw.Container(
+        margin: const pw.EdgeInsets.only(top: 4),
+        padding: const pw.EdgeInsets.only(top: 3),
+        decoration: const pw.BoxDecoration(
+          border: pw.Border(
+            top: pw.BorderSide(color: OfficialFormStyles.hdrBorder, width: 0.5),
+          ),
+        ),
+        child: pw.Text(
+          'This document and its contents are the property of ALSTOM and its consortium partners. Uncontrolled when printed.',
+          textAlign: pw.TextAlign.center,
+          style: OfficialFormStyles.baseText(size: 6.6),
+        ),
+      );
+
+  /// Requester line of Part 1: the PIC, unless someone else requested.
+  static String requesterLabel(Permit p) {
+    final typed = (p.fields['requester'] ?? '').toString().trim();
+    if (typed.isNotEmpty) return typed;
+    if (hasSeparateRequester(p)) return p.signatures['req']!.name;
+    return PtwEngine.picLabel(p.fields);
+  }
 
   static pw.Widget checkBox(bool checked, [String? label]) {
     final box = pw.Container(
@@ -252,11 +285,15 @@ abstract final class PdfFormShared {
     );
   }
 
-  static pw.Widget fullWidthBar(String title, {bool light = false}) {
+  static pw.Widget fullWidthBar(
+    String title, {
+    bool light = false,
+    PdfColor color = OfficialFormStyles.navyBar,
+  }) {
     return pw.Container(
       width: double.infinity,
       decoration: pw.BoxDecoration(
-        color: light ? OfficialFormStyles.lightBlue : OfficialFormStyles.navyBar,
+        color: light ? OfficialFormStyles.lightBlue : color,
         border: pw.Border.all(color: OfficialFormStyles.cellBorder, width: 0.6),
       ),
       padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 2.5),
@@ -278,9 +315,11 @@ abstract final class PdfFormShared {
     required int pageNumber,
     required int totalPages,
     bool onlyTopHeader = false,
+    bool continued = false,
   }) {
     final proj = kProjects[permit.project]!;
-    final t = permit.type;
+    // The ENR Notice is a page of the TAP form.
+    final t = permit.type == PermitType.enr ? PermitType.tap : permit.type;
 
     final logoWidgets = <pw.Widget>[
       pw.Image(logos.alstom, height: 22),
@@ -349,12 +388,12 @@ abstract final class PdfFormShared {
                 crossAxisAlignment: pw.CrossAxisAlignment.end,
                 children: [
                   pw.Text(
-                    '${proj.prefix}-PMG-FRM-${t.code}',
+                    formCode(permit.project, t),
                     style: OfficialFormStyles.baseText(size: 7.8),
                   ),
-                  pw.Text('Rev A', style: OfficialFormStyles.baseText(size: 7.8)),
+                  pw.SizedBox(height: 1.5),
                   pw.Text(
-                    'Page $pageNumber of $totalPages',
+                    '${formRev(permit.project, t)} · Page $pageNumber of $totalPages',
                     style: OfficialFormStyles.baseText(size: 7.8),
                   ),
                 ],
@@ -397,7 +436,7 @@ abstract final class PdfFormShared {
                 mainAxisAlignment: pw.MainAxisAlignment.center,
                 children: [
                   pw.Text(
-                    t == PermitType.enr ? 'ENR NOTICE' : t.code,
+                    t.code,
                     style: OfficialFormStyles.baseText(
                       size: 11,
                       bold: true,
@@ -405,7 +444,7 @@ abstract final class PdfFormShared {
                     ),
                   ),
                   pw.Text(
-                    t.formTitleUpper,
+                    '${t.formTitleUpper}${continued ? ' (continued)' : ''}',
                     textAlign: pw.TextAlign.center,
                     style: OfficialFormStyles.baseText(
                       size: 10.5,
@@ -423,11 +462,16 @@ abstract final class PdfFormShared {
                 mainAxisAlignment: pw.MainAxisAlignment.center,
                 children: [
                   pw.Text('No.:', style: OfficialFormStyles.baseText(size: 7.8)),
-                  pw.Text(
-                    permit.number ?? '${proj.prefix}-${t.code}-______',
-                    style: permit.number != null
-                        ? OfficialFormStyles.valueText(size: 8.5)
-                        : OfficialFormStyles.baseText(size: 8.2),
+                  // On one line: a LOT 1 number is long.
+                  pw.FittedBox(
+                    fit: pw.BoxFit.scaleDown,
+                    alignment: pw.Alignment.centerLeft,
+                    child: pw.Text(
+                      permit.number ?? '${PtwEngine.numberPrefix(permit.project, t, permit.fields, blankCode: true)}____',
+                      style: permit.number != null
+                          ? OfficialFormStyles.valueText(size: 8.5)
+                          : OfficialFormStyles.baseText(size: 8.2),
+                    ),
                   ),
                   if (permit.number == null && permit.ref != null)
                     pw.Text(
@@ -551,14 +595,24 @@ abstract final class PdfFormShared {
     );
   }
 
-  /// `PART 3 · APPROVAL` table shared by TAP and GWP.
-  static pw.Widget approvalTable(Permit p) {
-    final rows = [
-      ('Requester', p.signatures['req']),
+  /// The PIC requests the permit. True only for older permits that a separate
+  /// Requester signed: their form keeps the Requester's name and signature.
+  static bool hasSeparateRequester(Permit p) {
+    final req = p.signatures['req'];
+    return req != null && req.role != 'PIC';
+  }
+
+  /// Who approves the form: PIC, EHS and the Permit Manager.
+  static List<(String, SignatureRecord?)> approvalRows(Permit p) => [
+      if (hasSeparateRequester(p)) ('Requester', p.signatures['req']),
       ('PIC', p.signatures['pic']),
       ('EHS', p.signatures['ehs']),
       ('Permit Manager', p.signatures['pm']),
     ];
+
+  /// `PART 3 · APPROVAL` table shared by TAP and GWP.
+  static pw.Widget approvalTable(Permit p) {
+    final rows = approvalRows(p);
 
     return pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.stretch,
@@ -636,13 +690,11 @@ abstract final class PdfFormShared {
     );
   }
 
-  /// Book-in / Book-out table (TAP `PART 5` Daily Log). [note] is printed
-  /// under the title bar.
+  /// Book-in / Book-out table (TAP `PART 5` Daily Log).
   static pw.Widget bookInTable(
     List<BookInRecord?> rows,
-    String title, {
-    String? note,
-  }) {
+    String title,
+  ) {
     const headers = [
       'Date',
       'Block post',
@@ -658,7 +710,6 @@ abstract final class PdfFormShared {
       crossAxisAlignment: pw.CrossAxisAlignment.stretch,
       children: [
         fullWidthBar(title),
-        if (note != null) fullWidthBar(note, light: true),
         pw.Table(
           border: pw.TableBorder.all(
             color: OfficialFormStyles.cellBorder,
@@ -870,6 +921,7 @@ abstract final class PdfFormShared {
         pw.Container(
           width: double.infinity,
           decoration: pw.BoxDecoration(
+            color: OfficialFormStyles.noteYellow,
             border: pw.Border.all(
               color: OfficialFormStyles.cellBorder,
               width: 0.6,
@@ -878,7 +930,10 @@ abstract final class PdfFormShared {
           padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 2.5),
           child: pw.Text(
             kWeeklyRenewalNote,
-            style: OfficialFormStyles.smallText(),
+            style: OfficialFormStyles.smallText(
+              italic: true,
+              color: OfficialFormStyles.noteText,
+            ),
           ),
         ),
       ],
@@ -975,6 +1030,7 @@ abstract final class PdfFormShared {
           pw.Container(
             width: double.infinity,
             decoration: pw.BoxDecoration(
+              color: OfficialFormStyles.noteYellow,
               border: pw.Border.all(
                 color: OfficialFormStyles.cellBorder,
                 width: 0.6,
@@ -983,7 +1039,10 @@ abstract final class PdfFormShared {
             padding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 2.5),
             child: pw.Text(
               footNote,
-              style: OfficialFormStyles.smallText(bold: true),
+              style: OfficialFormStyles.smallText(
+                italic: true,
+                color: OfficialFormStyles.noteText,
+              ),
             ),
           ),
       ],
@@ -1045,26 +1104,29 @@ abstract final class PdfFormShared {
     );
   }
 
+  /// What is printed beside an EHS permit: its number (older permits), or
+  /// that its photo is attached after the form.
+  static String ehsPermitLabel(Map<String, dynamic> f, String type) {
+    final raw = f['ehsP'];
+    final value = raw is Map ? (raw[type] ?? '').toString().trim() : '';
+    if (type == 'Other') return 'Other: ${blankText(value, 5)}';
+    final attached =
+        value.isEmpty && PtwEngine.ehsPhotos(f).containsKey(type);
+    return '$type No. ${attached ? '(attached)' : blankText(value, 5)}';
+  }
+
   static pw.Widget ehsPermitsWrap(
     Map<String, dynamic> f,
     List<String> options,
   ) {
     final raw = f['ehsP'];
-    final map = raw is Map
-        ? raw.map((k, v) => MapEntry(k.toString(), (v ?? '').toString()))
-        : <String, String>{};
     return pw.Wrap(
       spacing: 8,
       runSpacing: 2,
       crossAxisAlignment: pw.WrapCrossAlignment.center,
       children: [
         for (final x in options)
-          checkBox(
-            map.containsKey(x),
-            x == 'Other'
-                ? 'Other: ${blankText(map['Other'], 5)}'
-                : '$x No. ${blankText(map[x], 5)}',
-          ),
+          checkBox(raw is Map && raw.containsKey(x), ehsPermitLabel(f, x)),
       ],
     );
   }

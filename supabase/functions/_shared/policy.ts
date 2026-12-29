@@ -305,6 +305,18 @@ function checkPhotos(p: PermitJson): string | null {
   return null;
 }
 
+/** LOT 1 numbers name the sector (TAP) or the building (GWP, SWAP). Mirrors PtwEngine.numberCode. */
+const NUM_CODE: Record<string, RegExp> = {
+  TAP: /^Sec\d{2}$/, GWP: /^(EIS\d{2}|SER\d{2}|L\d{3})$/, SWAP: /^(EIS\d{2}|SER\d{2}|L\d{3})$/,
+};
+
+/** The number to print from the one the server counter gave (`CL1-TAP-0001`). */
+export function permitNumber(p: PermitJson, issued: string): string {
+  const code = str(p.f?.numCode);
+  if (p.project !== 'CL1' || !NUM_CODE[p.type]?.test(code)) return issued;
+  return `ALS-LT1-${code}-OPC-${p.type}-FRM-${issued.slice(issued.lastIndexOf('-') + 1)}`;
+}
+
 function checkForm(p: PermitJson): string | null {
   const from = isoDay(p.f.dateFrom);
   const to = isoDay(p.f.dateTo);
@@ -313,6 +325,9 @@ function checkForm(p: PermitJson): string | null {
   if (to - from > MAX_DAYS) return `maximum permit duration is ${MAX_DAYS} days`;
   if (p.type === 'TAP' && (parseKp(p.f.kpFrom) === null || parseKp(p.f.kpTo) === null)) {
     return 'KP not understood, write it like 12+300';
+  }
+  if (p.project === 'CL1' && NUM_CODE[p.type] && !NUM_CODE[p.type].test(str(p.f.numCode))) {
+    return p.type === 'TAP' ? 'sector code is required, like Sec01' : 'building code is required, like EIS01';
   }
   const start = minutes(p.f.timeFrom);
   const end = minutes(p.f.timeTo);

@@ -458,7 +458,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
             DropdownMenuItem(
               value: p.code,
               child: Text(
-                p.displayLabel,
+                p.name,
                 overflow: TextOverflow.ellipsis,
                 style: tt.bodyMedium,
               ),

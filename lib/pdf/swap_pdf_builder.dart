@@ -78,7 +78,7 @@ abstract final class SwapPdfBuilder {
               ),
               (6, PdfFormShared.companyCheckRow('GUEST', f, proj), null),
             ]),
-            PdfFormShared.fullWidthBar('PART 1 · GUEST REQUEST'),
+            PdfFormShared.fullWidthBar('PART 1 · GUEST REQUEST', color: OfficialFormStyles.swapBar),
             PdfFormShared.gridRow([
               (6, PdfFormShared.labelValue('Building / location: ', f['building']?.toString()), null),
               (6, PdfFormShared.labelValue('Room name / No. (or KP): ', f['room']?.toString()), null),
@@ -124,16 +124,18 @@ abstract final class SwapPdfBuilder {
               ),
             ]),
             PdfFormShared.gridRow([
-              (4, pw.Text('Guest Requester', style: OfficialFormStyles.baseText(size: 7.6, bold: true)), OfficialFormStyles.greyHeader),
+              if (PdfFormShared.hasSeparateRequester(permit))
+                (4, pw.Text('Guest Requester', style: OfficialFormStyles.baseText(size: 7.6, bold: true)), OfficialFormStyles.greyHeader),
               (4, pw.Text('Guest PIC', style: OfficialFormStyles.baseText(size: 7.6, bold: true)), OfficialFormStyles.greyHeader),
               (4, pw.Text('Guest EHS', style: OfficialFormStyles.baseText(size: 7.6, bold: true)), OfficialFormStyles.greyHeader),
             ]),
             PdfFormShared.gridRow([
-              (4, PdfFormShared.nsdWidget(permit.signatures['req']), null),
+              if (PdfFormShared.hasSeparateRequester(permit))
+                (4, PdfFormShared.nsdWidget(permit.signatures['req']), null),
               (4, PdfFormShared.nsdWidget(permit.signatures['pic']), null),
               (4, PdfFormShared.nsdWidget(permit.signatures['ehs']), null),
             ], height: 24),
-            PdfFormShared.fullWidthBar('PART 2 · HOST APPROVAL'),
+            PdfFormShared.fullWidthBar('PART 2 · HOST APPROVAL', color: OfficialFormStyles.swapBar),
             PdfFormShared.gridRow([
               (
                 6,
@@ -152,7 +154,9 @@ abstract final class SwapPdfBuilder {
                     pw.Row(
                       children: [
                         pw.Text('Keys handed over: ', style: OfficialFormStyles.baseText(size: 7.6)),
-                        PdfFormShared.checkBox(permit.host?.keysHandedOver == true),
+                        PdfFormShared.checkBox(permit.host?.keysHandedOver == true, 'Yes'),
+                        pw.SizedBox(width: 6),
+                        PdfFormShared.checkBox(permit.host?.keysHandedOver == false, 'No'),
                       ],
                     ),
                   ],
@@ -232,7 +236,7 @@ abstract final class SwapPdfBuilder {
                 ),
               ]),
             pw.SizedBox(height: 2.5 * PdfPageFormat.mm),
-            PdfFormShared.fullWidthBar('PART 3 · AREA CONDITION (with photos)'),
+            PdfFormShared.fullWidthBar('PART 3 · AREA CONDITION (with photos)', color: OfficialFormStyles.swapBar),
             pw.Table(
               border: pw.TableBorder.all(
                 color: OfficialFormStyles.cellBorder,
@@ -289,7 +293,7 @@ abstract final class SwapPdfBuilder {
               ],
             ),
             pw.SizedBox(height: 2.5 * PdfPageFormat.mm),
-            PdfFormShared.fullWidthBar('PART 4 · HANDBACK'),
+            PdfFormShared.fullWidthBar('PART 4 · HANDBACK', color: OfficialFormStyles.swapBar),
             PdfFormShared.gridRow([
               (
                 12,
@@ -312,7 +316,7 @@ abstract final class SwapPdfBuilder {
             PdfFormShared.gridRow([
               (4, pw.Text('Host Permit Manager', style: OfficialFormStyles.baseText(size: 7.6, bold: true)), OfficialFormStyles.greyHeader),
               (4, pw.Text('Host Area Manager', style: OfficialFormStyles.baseText(size: 7.6, bold: true)), OfficialFormStyles.greyHeader),
-              (4, pw.Text('Guest Requester', style: OfficialFormStyles.baseText(size: 7.6, bold: true)), OfficialFormStyles.greyHeader),
+              (4, pw.Text('Guest PIC', style: OfficialFormStyles.baseText(size: 7.6, bold: true)), OfficialFormStyles.greyHeader),
             ]),
             PdfFormShared.gridRow([
               (
