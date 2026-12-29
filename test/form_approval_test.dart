@@ -70,6 +70,10 @@ void main() {
     expect(kGwpEhsPermits, containsAllInOrder(['Electrical', 'Confined space', 'Other']));
   });
 
+  test('excavation is an EHS permit of the GWP too', () {
+    expect(kGwpEhsPermits, containsAllInOrder(['Lifting', 'Excavation', 'Electrical']));
+  });
+
   test('TAP: request, log with closure, ENR Notice; more log pages when full', () async {
     final all = buildSamplePermits();
     Future<int> pages(int bookins, {bool enr = true}) async {

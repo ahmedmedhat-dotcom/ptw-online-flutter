@@ -117,6 +117,10 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
       _condPhoto[i] = null;
     }
 
+    // The field controllers outlive a change of type or project: set their
+    // text, since `_ctrl` uses its initial value only the first time.
+    void fill(String key, String value) => _ctrl(key).text = value;
+
     final f = editing?.fields ?? state.draftTemplateFields ?? <String, dynamic>{};
     final today = PtwFormatters.isoDate();
     _continuedFrom = (f['continuedFrom'] ?? '').toString();
@@ -137,16 +141,16 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
     _workersPhotos.addAll(PtwEngine.workersPhotos(f));
     _ehsPhotos.addAll(PtwEngine.ehsPhotos(f));
 
-    _ctrl('prevNo', (f['prevNo'] ?? '').toString());
-    _ctrl('reqDate', (f['reqDate'] ?? today).toString());
-    _ctrl('subName', (f['subName'] ?? '').toString());
-    _ctrl('discipline', (f['discipline'] ?? '').toString());
+    fill('prevNo', (f['prevNo'] ?? '').toString());
+    fill('reqDate', (f['reqDate'] ?? today).toString());
+    fill('subName', (f['subName'] ?? '').toString());
+    fill('discipline', (f['discipline'] ?? '').toString());
     // The PIC makes the request.
     final (picName, picPhone) = PtwEngine.splitPic(f);
     final me = state.role == PtwRole.pic ? state.currentUserName : '';
-    _ctrl('pic', picName.isNotEmpty ? picName : me);
+    fill('pic', picName.isNotEmpty ? picName : me);
     // A new request starts with the phone this PIC used last.
-    _ctrl(
+    fill(
       'picPhone',
       picName.isNotEmpty
           ? picPhone
@@ -160,34 +164,34 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
                   .firstOrNull ??
               '',
     );
-    _ctrl('workers', (f['workers'] ?? '').toString());
-    _ctrl('lookouts', (f['lookouts'] ?? '').toString());
-    _ctrl('line', (f['line'] ?? '').toString());
-    _ctrl('station', (f['station'] ?? '').toString());
-    _ctrl('kpFrom', (f['kpFrom'] ?? '').toString());
-    _ctrl('kpTo', (f['kpTo'] ?? '').toString());
-    _ctrl('length', (f['length'] ?? '').toString());
-    _ctrl('zone_o', (f['zone_o'] ?? '').toString());
-    _ctrl('activity_o', (f['activity_o'] ?? '').toString());
-    _ctrl('hazards_o', (f['hazards_o'] ?? '').toString());
-    _ctrl('roomOwner_o', (f['roomOwner_o'] ?? '').toString());
-    _ctrl('host_o', (f['host_o'] ?? '').toString());
-    _ctrl('desc', (f['desc'] ?? '').toString());
-    _ctrl('equip', (f['equip'] ?? '').toString());
-    _ctrl('dateFrom', (f['dateFrom'] ?? today).toString());
-    _ctrl('dateTo', (f['dateTo'] ?? today).toString());
-    _ctrl('timeFrom', (f['timeFrom'] ?? '').toString());
-    _ctrl('timeTo', (f['timeTo'] ?? '').toString());
-    _ctrl('ms', (f['ms'] ?? '').toString());
-    _ctrl('ra', (f['ra'] ?? '').toString());
-    _ctrl('lotoNo', (f['lotoNo'] ?? '').toString());
-    _ctrl('swap', (f['swap'] ?? '').toString());
-    _ctrl('emergency', (f['emergency'] ?? '').toString());
-    _ctrl('building', (f['building'] ?? '').toString());
-    _ctrl('numCode', (f['numCode'] ?? '').toString());
-    _ctrl('level', (f['level'] ?? '').toString());
-    _ctrl('room', (f['room'] ?? '').toString());
-    _ctrl('link', (f['link'] ?? '').toString());
+    fill('workers', (f['workers'] ?? '').toString());
+    fill('lookouts', (f['lookouts'] ?? '').toString());
+    fill('line', (f['line'] ?? '').toString());
+    fill('station', (f['station'] ?? '').toString());
+    fill('kpFrom', (f['kpFrom'] ?? '').toString());
+    fill('kpTo', (f['kpTo'] ?? '').toString());
+    fill('length', (f['length'] ?? '').toString());
+    fill('zone_o', (f['zone_o'] ?? '').toString());
+    fill('activity_o', (f['activity_o'] ?? '').toString());
+    fill('hazards_o', (f['hazards_o'] ?? '').toString());
+    fill('roomOwner_o', (f['roomOwner_o'] ?? '').toString());
+    fill('host_o', (f['host_o'] ?? '').toString());
+    fill('desc', (f['desc'] ?? '').toString());
+    fill('equip', (f['equip'] ?? '').toString());
+    fill('dateFrom', (f['dateFrom'] ?? today).toString());
+    fill('dateTo', (f['dateTo'] ?? today).toString());
+    fill('timeFrom', (f['timeFrom'] ?? '').toString());
+    fill('timeTo', (f['timeTo'] ?? '').toString());
+    fill('ms', (f['ms'] ?? '').toString());
+    fill('ra', (f['ra'] ?? '').toString());
+    fill('lotoNo', (f['lotoNo'] ?? '').toString());
+    fill('swap', (f['swap'] ?? '').toString());
+    fill('emergency', (f['emergency'] ?? '').toString());
+    fill('building', (f['building'] ?? '').toString());
+    fill('numCode', (f['numCode'] ?? '').toString());
+    fill('level', (f['level'] ?? '').toString());
+    fill('room', (f['room'] ?? '').toString());
+    fill('link', (f['link'] ?? '').toString());
 
     if (f['workDays'] is List && (f['workDays'] as List).isNotEmpty) {
       _workDays

@@ -184,6 +184,38 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('New request: changing the type keeps the dates and the PIC filled',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 6000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const ProviderScope(child: AlstomPtwOnlineApp()));
+    await tester.runAsync(() => GoogleFonts.pendingFonts());
+    await tester.pumpAndSettle();
+    await ProviderScope.containerOf(tester.element(find.text('New request').first))
+        .read(ptwControllerProvider.notifier)
+        .setCurrentUserName('A. Samir');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('New request').first);
+    await tester.pumpAndSettle();
+
+    List<String> filled() => [
+          for (final l in ['Date *', 'Date from *', 'PIC name *', 'PIC phone *'])
+            tester
+                .widget<TextField>(find.byWidgetPredicate(
+                    (w) => w is TextField && w.decoration?.labelText == l))
+                .controller!
+                .text,
+        ];
+    final first = filled();
+    expect(first, everyElement(isNotEmpty));
+    for (final type in ['General Work Permit', 'Track Access Permit']) {
+      await tester.tap(find.text(type).first);
+      await tester.pumpAndSettle();
+      expect(filled(), first, reason: type);
+    }
+  });
+
   testWidgets('New request: PIC name and phone, daily time up to 12 hours',
       (tester) async {
     tester.view.physicalSize = const Size(1280, 6000);
