@@ -323,5 +323,34 @@ void main() {
       await as(PtwRole.host, () => c.confirmClose(permit: at(id), sign: _fresh));
       expect(at(id).status, 'closed');
     });
+
+    test('LOT 1 GWP: building code required, photos kept, numbered on issue, closed', () async {
+      final photo = 'data:image/jpeg;base64,${'QUJD' * 500}';
+      final f = {
+        'company': 'RME', 'pic': 'Sample PIC', 'picPhone': '0100 000 0001', 'building': 'B1', 'room': 'R1', //
+        'desc': 'Sample work', 'workersList': true, 'workersPhotos': [photo],
+        'ehsP': {'Confined space': ''}, 'ehsPhotos': {'Confined space': [photo]},
+      };
+      await expectLater(request(PermitType.gwp, {...f, 'numCode': ''}), throwsA(anything));
+      expect(c.state.permits, isEmpty);
+
+      final id = (await request(PermitType.gwp, f)).id;
+      expect(at(id).number, isNull);
+      await check(id);
+      await as(PtwRole.pmp, () => c.issuePermit(permit: at(id), sign: _fresh));
+      expect(at(id).status, 'open');
+      expect(at(id).number, 'ALS-LT1-EIS01-OPC-GWP-FRM-0001');
+      await c.refreshFromServer();
+      expect(PtwEngine.attachedPhotos(at(id).fields).map((x) => x.$2), [photo, photo]);
+
+      await as(PtwRole.pic, () => c.requestClosure(permit: at(id), result: 'Completed', sign: _routine));
+      await as(PtwRole.pmp, () => c.confirmClose(permit: at(id), sign: _fresh));
+      expect(at(id).status, 'closed');
+
+      final next = (await request(PermitType.gwp, {...f, 'numCode': 'EIS02'})).id;
+      await check(next);
+      await as(PtwRole.pmp, () => c.issuePermit(permit: at(next), sign: _fresh));
+      expect(at(next).number, 'ALS-LT1-EIS02-OPC-GWP-FRM-0002');
+    });
   });
 }

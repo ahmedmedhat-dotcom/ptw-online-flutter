@@ -254,6 +254,7 @@ const List<String> kGwpEhsPermits = [
   'Hot work',
   'Work at height',
   'Lifting',
+  'Excavation',
   'Electrical',
   'Confined space',
   'Other',
