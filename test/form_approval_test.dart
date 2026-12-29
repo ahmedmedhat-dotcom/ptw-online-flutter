@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:alstom_ptw_online/core/config/ptw_config.dart';
 import 'package:alstom_ptw_online/data/models/permit_models.dart';
 import 'package:alstom_ptw_online/data/seed/sample_permits.dart';
+import 'package:alstom_ptw_online/domain/ptw_engine.dart';
 import 'package:alstom_ptw_online/pdf/form_shared.dart';
 import 'package:alstom_ptw_online/pdf/ptw_pdf_service.dart';
 
@@ -68,6 +69,24 @@ void main() {
   test('confined space is an EHS permit of the TAP and the GWP', () {
     expect(kTapEhsPermits, containsAllInOrder(['Excavation', 'Confined space', 'Other']));
     expect(kGwpEhsPermits, containsAllInOrder(['Electrical', 'Confined space', 'Other']));
+  });
+
+  test('TAP and GWP: each EHS permit with its photo, at least one', () {
+    const img = 'data:image/png;base64,AA';
+    for (final type in [PermitType.tap, PermitType.gwp]) {
+      String? check(Map<String, dynamic> f) => PtwEngine.validateEhsPermits(type, f);
+      expect(check({'ehsP': {'Hot work': ''}, 'ehsPhotos': {'Hot work': [img]}}), isNull);
+      for (final f in <Map<String, dynamic>>[
+        {},
+        {'ehsP': <String, String>{}},
+        {'ehsP': {'Hot work': ''}},
+        {'ehsP': {'Other': ''}, 'ehsPhotos': {'Other': [img]}},
+        {'ehsNone': true},
+      ]) {
+        expect(check(f), isNotNull, reason: '$f');
+      }
+    }
+    expect(PtwEngine.validateEhsPermits(PermitType.swap, {}), isNull);
   });
 
   test('excavation is an EHS permit of the GWP too', () {

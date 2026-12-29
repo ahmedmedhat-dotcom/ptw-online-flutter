@@ -305,6 +305,20 @@ function checkPhotos(p: PermitJson): string | null {
   return null;
 }
 
+/** TAP and GWP: at least one EHS permit, each with its photo. PtwEngine.validateEhsPermits. */
+function checkEhsPermits(p: PermitJson): string | null {
+  if (p.type !== 'TAP' && p.type !== 'GWP') return null;
+  const raw = p.f.ehsP;
+  const chosen = raw && typeof raw === 'object' && !Array.isArray(raw) ? Object.entries(raw) : [];
+  if (chosen.length === 0) return 'select the EHS permits of the work';
+  for (const [k, v] of chosen) {
+    const photos = p.f.ehsPhotos?.[k];
+    if (!Array.isArray(photos) || photos.length === 0) return `EHS permit photo is required: ${k}`;
+    if (k === 'Other' && !str(v).trim()) return 'EHS permit "Other": write which one';
+  }
+  return null;
+}
+
 /** LOT 1 numbers name the sector (TAP) or the building (GWP, SWAP). Mirrors PtwEngine.numberCode. */
 const NUM_CODE: Record<string, RegExp> = {
   TAP: /^Sec\d{2}$/, GWP: /^(EIS\d{2}|SER\d{2}|L\d{3})$/, SWAP: /^(EIS\d{2}|SER\d{2}|L\d{3})$/,
@@ -334,7 +348,7 @@ function checkForm(p: PermitJson): string | null {
   if (start === null || end === null) return 'Time from and Time to are required';
   // Past midnight counts into the next day; equal times mean a full day.
   if (((end - start + 1440) % 1440 || 1440) > MAX_SHIFT_MIN) return 'maximum daily working time is 12 hours';
-  return checkPhotos(p);
+  return checkPhotos(p) ?? checkEhsPermits(p);
 }
 
 /** Book-ins, daily ENR windows and renewals move one allowed step at a time. */

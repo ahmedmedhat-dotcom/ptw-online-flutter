@@ -1134,6 +1134,19 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(what, style: tt.bodySmall),
+            if (role == PtwRole.ehs &&
+                (p.type == PermitType.tap || p.type == PermitType.gwp) &&
+                p.mapField('ehsP').isEmpty) ...[
+              const SizedBox(height: AlstomSpacing.sm),
+              Container(
+                padding: const EdgeInsets.all(AlstomSpacing.md),
+                color: AlstomColors.alertLight,
+                child: Text(
+                  'No EHS permit is attached to this request. Return it if the work needs one.',
+                  style: tt.bodyMedium?.copyWith(color: AlstomColors.alertDark),
+                ),
+              ),
+            ],
             if (role == PtwRole.host) ...[
               const SizedBox(height: AlstomSpacing.sm),
               Text(
@@ -2472,6 +2485,20 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
       );
     }
 
+    // Always shown: a permit without any EHS permit must be seen.
+    void addEhsPermits() {
+      final chosen = p.mapField('ehsP');
+      addKv(
+          'EHS permits',
+          chosen.isEmpty
+              ? 'Not stated'
+              : chosen.entries
+                  .map((e) => e.key == 'Other'
+                      ? 'Other: ${e.value}'
+                      : '${e.key}${e.value.toString().isEmpty ? '' : ' No. ${e.value}'}')
+                  .join(', '));
+    }
+
     if (p.type == PermitType.enr) {
       final tp = p.tapId != null
           ? all.where((x) => x.id == p.tapId).firstOrNull
@@ -2559,16 +2586,7 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
       addKv('Approved MS – doc. No. / title / rev.', p.strField('ms'), typed: true);
       addKv('Approved RA – doc. No. / title / rev.', p.strField('ra'), typed: true);
       if (f['workersList'] == true) addKv('Workers list attached', 'Yes');
-      final ehsMap = p.mapField('ehsP');
-      if (ehsMap.isNotEmpty) {
-        addKv(
-            'EHS permits',
-            ehsMap.entries
-                .map((e) => e.key == 'Other'
-                    ? 'Other: ${e.value}'
-                    : '${e.key}${e.value.toString().isEmpty ? '' : ' No. ${e.value}'}')
-                .join(', '));
-      }
+      addEhsPermits();
       addKv('SWAP', p.strField('swapYN'));
       if (p.strField('swapYN') == 'Yes') addKv('SWAP No.', p.strField('swap'));
       addKv('Emergency contact', p.strField('emergency'), typed: true);
@@ -2612,16 +2630,7 @@ class _PermitDetailScreenState extends ConsumerState<PermitDetailScreen> {
       addKv('Approved MS – doc. No. / title / rev.', p.strField('ms'), typed: true);
       addKv('Approved RA – doc. No. / title / rev.', p.strField('ra'), typed: true);
       if (f['workersList'] == true) addKv('Workers list attached', 'Yes');
-      final ehsMap = p.mapField('ehsP');
-      if (ehsMap.isNotEmpty) {
-        addKv(
-            'EHS permits',
-            ehsMap.entries
-                .map((e) => e.key == 'Other'
-                    ? 'Other: ${e.value}'
-                    : '${e.key}${e.value.toString().isEmpty ? '' : ' No. ${e.value}'}')
-                .join(', '));
-      }
+      addEhsPermits();
       addKv('Isolation / LOTO', p.strField('loto'));
       if (p.strField('loto') == 'Required')
         addKv('LOTO No.', p.strField('lotoNo'));

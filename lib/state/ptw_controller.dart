@@ -820,6 +820,7 @@ class PtwController extends StateNotifier<PtwState> {
         fields['dateFrom']?.toString(), fields['dateTo']?.toString()));
     _block(PtwEngine.validateKps(type, fields));
     _block(PtwEngine.validateDailyTime(fields));
+    _block(PtwEngine.validateEhsPermits(type, fields));
   }
 
   /// External-portal actions carry no role: the link token is the credential.

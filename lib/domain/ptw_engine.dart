@@ -301,6 +301,23 @@ abstract final class PtwEngine {
     };
   }
 
+  /// TAP and GWP: at least one EHS permit, each with its photo. Also checked in
+  /// `policy.ts`.
+  static String? validateEhsPermits(PermitType type, Map<String, dynamic> fields) {
+    if (type != PermitType.tap && type != PermitType.gwp) return null;
+    final raw = fields['ehsP'];
+    final chosen = raw is Map ? raw : const {};
+    if (chosen.isEmpty) return 'Select the EHS permits of the work';
+    final photos = ehsPhotos(fields);
+    for (final e in chosen.entries) {
+      if (!photos.containsKey('${e.key}') ||
+          (e.key == 'Other' && '${e.value ?? ''}'.trim().isEmpty)) {
+        return 'Upload each selected EHS permit ("Other": also write which one)';
+      }
+    }
+    return null;
+  }
+
   static List<String> _photos(dynamic v) =>
       v is List ? v.whereType<String>().toList() : <String>[];
 

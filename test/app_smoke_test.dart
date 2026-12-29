@@ -249,6 +249,7 @@ void main() {
     expect(find.textContaining('Add photo'), findsNothing);
     expect(field('No.'), findsNothing);
     expect(field('Which permit *'), findsNothing);
+    expect(find.text('No EHS permit required'), findsNothing);
     await tester.ensureVisible(find.text('Hot work'));
     await tester.tap(find.text('Hot work'));
     await tester.pumpAndSettle();
