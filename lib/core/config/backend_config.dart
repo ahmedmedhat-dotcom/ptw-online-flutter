@@ -12,6 +12,11 @@
 class BackendConfig {
   const BackendConfig._();
 
+  /// The shared demo is published on the same web address as the live site
+  /// (`/demo/`), so it keeps its own browser storage.
+  static const bool isSharedDemo = bool.fromEnvironment('PTW_DEMO');
+  static const String demoStoragePrefix = 'ptwdemo.';
+
   static const String supabaseUrl = String.fromEnvironment('SUPABASE_URL');
   static const String supabaseKey = String.fromEnvironment(
     'SUPABASE_PUBLISHABLE_KEY',

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart' hide Text, TextField;
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'core/i18n/tr_widgets.dart';
@@ -21,6 +22,10 @@ import 'ui/screens/sign_in_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Before anything reads the device storage.
+  if (BackendConfig.isSharedDemo) {
+    SharedPreferences.setPrefix(BackendConfig.demoStoragePrefix);
+  }
   // Fonts are bundled in assets/fonts/google so the app works on weak site
   // networks and never calls fonts.gstatic.com at runtime.
   GoogleFonts.config.allowRuntimeFetching = false;
