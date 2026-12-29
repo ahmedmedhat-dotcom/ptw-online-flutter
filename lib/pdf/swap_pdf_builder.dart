@@ -1,10 +1,12 @@
 import 'package:pdf/pdf.dart';
-import 'package:pdf/widgets.dart' as pw;
+import 'package:pdf/widgets.dart' as pw hide Text, TextSpan;
 
+import 'arabic_pdf.dart' as pw;
 import '../core/config/ptw_config.dart';
 import '../core/services/image_compressor.dart';
 import '../core/utils/kp_parser.dart';
 import '../data/models/permit_models.dart';
+import '../domain/ptw_engine.dart';
 import 'form_shared.dart';
 import 'official_form_styles.dart';
 
@@ -13,6 +15,7 @@ abstract final class SwapPdfBuilder {
     pw.Document doc, {
     required Permit permit,
     required PdfLogoBundle logos,
+    int extraPages = 0,
   }) {
     final proj = kProjects[permit.project]!;
     final f = permit.fields;
@@ -36,14 +39,12 @@ abstract final class SwapPdfBuilder {
       pw.Page(
         pageFormat: PdfPageFormat.a4,
         margin: OfficialFormStyles.pageMargin,
-        build: (_) => pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-          children: [
+        build: (_) => PdfFormShared.sheet([
             ...PdfFormShared.sheetHeader(
               permit: permit,
               logos: logos,
               pageNumber: 1,
-              totalPages: 1,
+              totalPages: 1 + extraPages,
             ),
             PdfFormShared.gridRow([
               (8, PdfFormShared.labelValue('TAP / GWP No.: ', f['link']?.toString()), null),
@@ -77,13 +78,13 @@ abstract final class SwapPdfBuilder {
               ),
               (6, PdfFormShared.companyCheckRow('GUEST', f, proj), null),
             ]),
-            PdfFormShared.fullWidthBar('PART 1 · GUEST REQUEST'),
+            PdfFormShared.fullWidthBar('PART 1 · GUEST REQUEST', color: OfficialFormStyles.swapBar),
             PdfFormShared.gridRow([
               (6, PdfFormShared.labelValue('Building / location: ', f['building']?.toString()), null),
               (6, PdfFormShared.labelValue('Room name / No. (or KP): ', f['room']?.toString()), null),
             ]),
             PdfFormShared.gridRow([
-              (4, PdfFormShared.labelValue('Guest PIC (name / mobile): ', f['pic']?.toString()), null),
+              (4, PdfFormShared.labelValue('Guest PIC (name / mobile): ', PtwEngine.picLabel(f)), null),
               (4, PdfFormShared.labelValue('No. of workers: ', f['workers']?.toString()), null),
               (4, PdfFormShared.labelValue('Emergency phone: ', f['emergency']?.toString()), null),
             ]),
@@ -123,16 +124,18 @@ abstract final class SwapPdfBuilder {
               ),
             ]),
             PdfFormShared.gridRow([
-              (4, pw.Text('Guest Requester', style: OfficialFormStyles.baseText(size: 7.6, bold: true)), OfficialFormStyles.greyHeader),
+              if (PdfFormShared.hasSeparateRequester(permit))
+                (4, pw.Text('Guest Requester', style: OfficialFormStyles.baseText(size: 7.6, bold: true)), OfficialFormStyles.greyHeader),
               (4, pw.Text('Guest PIC', style: OfficialFormStyles.baseText(size: 7.6, bold: true)), OfficialFormStyles.greyHeader),
               (4, pw.Text('Guest EHS', style: OfficialFormStyles.baseText(size: 7.6, bold: true)), OfficialFormStyles.greyHeader),
             ]),
             PdfFormShared.gridRow([
-              (4, PdfFormShared.nsdWidget(permit.signatures['req']), null),
+              if (PdfFormShared.hasSeparateRequester(permit))
+                (4, PdfFormShared.nsdWidget(permit.signatures['req']), null),
               (4, PdfFormShared.nsdWidget(permit.signatures['pic']), null),
               (4, PdfFormShared.nsdWidget(permit.signatures['ehs']), null),
             ], height: 24),
-            PdfFormShared.fullWidthBar('PART 2 · HOST APPROVAL'),
+            PdfFormShared.fullWidthBar('PART 2 · HOST APPROVAL', color: OfficialFormStyles.swapBar),
             PdfFormShared.gridRow([
               (
                 6,
@@ -151,7 +154,9 @@ abstract final class SwapPdfBuilder {
                     pw.Row(
                       children: [
                         pw.Text('Keys handed over: ', style: OfficialFormStyles.baseText(size: 7.6)),
-                        PdfFormShared.checkBox(permit.host?.keysHandedOver == true),
+                        PdfFormShared.checkBox(permit.host?.keysHandedOver == true, 'Yes'),
+                        pw.SizedBox(width: 6),
+                        PdfFormShared.checkBox(permit.host?.keysHandedOver == false, 'No'),
                       ],
                     ),
                   ],
@@ -172,7 +177,7 @@ abstract final class SwapPdfBuilder {
                       text: pw.TextSpan(
                         style: OfficialFormStyles.smallText(),
                         children: [
-                          const pw.TextSpan(text: '• Other: '),
+                          pw.TextSpan(text: '• Other: '),
                           PdfFormShared.valSpan(
                             permit.host?.otherInstructions,
                             fallback: '_' * 22,
@@ -231,7 +236,7 @@ abstract final class SwapPdfBuilder {
                 ),
               ]),
             pw.SizedBox(height: 2.5 * PdfPageFormat.mm),
-            PdfFormShared.fullWidthBar('PART 3 · AREA CONDITION (with photos)'),
+            PdfFormShared.fullWidthBar('PART 3 · AREA CONDITION (with photos)', color: OfficialFormStyles.swapBar),
             pw.Table(
               border: pw.TableBorder.all(
                 color: OfficialFormStyles.cellBorder,
@@ -288,7 +293,7 @@ abstract final class SwapPdfBuilder {
               ],
             ),
             pw.SizedBox(height: 2.5 * PdfPageFormat.mm),
-            PdfFormShared.fullWidthBar('PART 4 · HANDBACK'),
+            PdfFormShared.fullWidthBar('PART 4 · HANDBACK', color: OfficialFormStyles.swapBar),
             PdfFormShared.gridRow([
               (
                 12,
@@ -311,7 +316,7 @@ abstract final class SwapPdfBuilder {
             PdfFormShared.gridRow([
               (4, pw.Text('Host Permit Manager', style: OfficialFormStyles.baseText(size: 7.6, bold: true)), OfficialFormStyles.greyHeader),
               (4, pw.Text('Host Area Manager', style: OfficialFormStyles.baseText(size: 7.6, bold: true)), OfficialFormStyles.greyHeader),
-              (4, pw.Text('Guest Requester', style: OfficialFormStyles.baseText(size: 7.6, bold: true)), OfficialFormStyles.greyHeader),
+              (4, pw.Text('Guest PIC', style: OfficialFormStyles.baseText(size: 7.6, bold: true)), OfficialFormStyles.greyHeader),
             ]),
             PdfFormShared.gridRow([
               (
@@ -338,8 +343,7 @@ abstract final class SwapPdfBuilder {
                 null,
               ),
             ], height: 24),
-          ],
-        ),
+        ]),
       ),
     );
   }

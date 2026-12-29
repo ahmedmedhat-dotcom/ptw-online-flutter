@@ -75,7 +75,7 @@ select id, 'Sample Name', 'ALSTOM', false from auth.users where email = 'user@ex
 insert into public.memberships (user_id, project, role)
 select id, 'CL1', 'PIC' from auth.users where email = 'user@example.com';
 -- company_code: ALSTOM | RME | CP     project: CL1 | CL2 | CL3 | B10
--- role: REQ | PIC | EHS | HOST | PMA | PMP
+-- role: PIC (requests and works) | EHS | HOST | PMA | PMP   (REQ: old, read-only)
 ```
 
 مهم: الـ `full_name` هو الاسم اللي بيظهر على التوقيعات، والسيرفر بيقارن بيه. وكل مستخدم يغيّر الباسورد المؤقت من القايمة ← **Change password**.

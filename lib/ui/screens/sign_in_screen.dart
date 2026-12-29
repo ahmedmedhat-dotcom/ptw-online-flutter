@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text, TextField;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/i18n/tr_widgets.dart';
 import '../../core/logging/error_log.dart';
 import '../../data/remote/ptw_backend.dart';
 import '../../state/ptw_controller.dart';
@@ -62,6 +63,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
         backgroundColor: AlstomColors.primaryNavy,
         foregroundColor: AlstomColors.white,
         title: const Text('ALSTOM · PTW Online'),
+        actions: const [LanguageButton(color: AlstomColors.white)],
       ),
       body: Center(
         child: SingleChildScrollView(

@@ -2,9 +2,10 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text, TextField;
 import 'package:flutter/services.dart';
 
+import '../../core/i18n/tr_widgets.dart';
 import '../../core/services/image_compressor.dart';
 import '../../core/security/pin_hasher.dart';
 import '../../core/security/pin_lockout.dart';

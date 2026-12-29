@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text, TextField;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/i18n/tr_widgets.dart';
 import '../../domain/ptw_engine.dart';
 import '../../state/ptw_controller.dart';
 import 'signature_dialog.dart';

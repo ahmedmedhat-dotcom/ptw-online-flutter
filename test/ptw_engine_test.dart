@@ -36,7 +36,7 @@ void main() {
       expect(PtwEngine.pmOf(gwpAlstom), PtwRole.pma);
       expect(PtwEngine.pmOf(swapHostRme), PtwRole.pmp);
 
-      // ALSTOM TAP still goes to Partner PM
+      // A TAP goes to the PM of the company doing the work
       final alstomTap = Permit(
         id: 't_als',
         project: ProjectCode.cl1,
@@ -46,7 +46,16 @@ void main() {
         fields: {'company': 'ALSTOM'},
         signatures: const {},
       );
-      expect(PtwEngine.pmOf(alstomTap), PtwRole.pmp);
+      expect(PtwEngine.pmOf(alstomTap), PtwRole.pma);
+      // Issued before this rule: stays with the PM who signed the issue.
+      const issued = SignatureRecord(name: 'P', role: 'PMP', timestamp: 1);
+      expect(PtwEngine.pmOf(alstomTap.copyWith(signatures: {'pm': issued})),
+          PtwRole.pmp);
+      // An ENR Notice belongs to the PM who sent it.
+      Permit enrBy(String role) => alstomTap.copyWith(signatures: {
+            'pm': SignatureRecord(name: 'P', role: role, timestamp: 1),
+          });
+      expect(PtwEngine.pmOf(enrBy('PMA')), PtwRole.pma);
 
       // Subcontractor GWP working for ALSTOM goes to ALSTOM PM
       final subGwp = Permit(
@@ -64,17 +73,59 @@ void main() {
     test('nextPermitNumber increments sequentially per project and type', () {
       final permits = buildSamplePermits();
       expect(
-        PtwEngine.nextPermitNumber(ProjectCode.cl1, PermitType.tap, permits),
-        'CL1-TAP-0002',
+        PtwEngine.nextPermitNumber(ProjectCode.cl1, PermitType.tap, permits,
+            fields: {'numCode': 'Sec02'}),
+        'ALS-LT1-Sec02-OPC-TAP-FRM-0002',
       );
       expect(
-        PtwEngine.nextPermitNumber(ProjectCode.cl1, PermitType.gwp, permits),
-        'CL1-GWP-0003',
+        PtwEngine.nextPermitNumber(ProjectCode.cl1, PermitType.gwp, permits,
+            fields: {'numCode': 'EIS01'}),
+        'ALS-LT1-EIS01-OPC-GWP-FRM-0003',
+      );
+      expect(
+        PtwEngine.nextPermitNumber(ProjectCode.cl1, PermitType.swap, permits,
+            fields: {'numCode': 'L001'}),
+        'ALS-LT1-L001-OPC-SWAP-FRM-0001',
+      );
+      expect(
+        PtwEngine.nextPermitNumber(ProjectCode.cl1, PermitType.enr, permits),
+        'CL1-ENR-0002',
       );
       expect(
         PtwEngine.nextPermitNumber(ProjectCode.b10, PermitType.tap, permits),
         'B10-TAP-0001',
       );
+    });
+
+    test('LOT 1 numbers continue after permits numbered the old way', () {
+      final permits = [
+        for (final p in buildSamplePermits())
+          if (p.id == 's1') p.copyWith(number: 'CL1-TAP-0007') else p,
+      ];
+      expect(
+        PtwEngine.nextPermitNumber(ProjectCode.cl1, PermitType.tap, permits,
+            fields: {'numCode': 'Sec01'}),
+        'ALS-LT1-Sec01-OPC-TAP-FRM-0008',
+      );
+      // A request sent before the code was asked for keeps the old format.
+      expect(
+        PtwEngine.nextPermitNumber(ProjectCode.cl1, PermitType.tap, permits),
+        'CL1-TAP-0008',
+      );
+    });
+
+    test('LOT 1 sector / building code is checked and tidied', () {
+      String? tap(String s) => PtwEngine.numberCode(PermitType.tap, s);
+      String? room(String s) => PtwEngine.numberCode(PermitType.gwp, s);
+      expect([tap('Sec01'), tap(' sec 1 '), tap('SEC12')], ['Sec01', 'Sec01', 'Sec12']);
+      expect([tap(''), tap('01'), tap('EIS01'), tap('Sec123'), tap('Secxx')],
+          everyElement(isNull));
+      expect([room('eis1'), room('SER02'), room('L12'), room('L-003')],
+          ['EIS01', 'SER02', 'L012', 'L003']);
+      expect([room('Sec01'), room('Building 1'), room('EIS001')], everyElement(isNull));
+      expect(PtwEngine.asksNumberCode(ProjectCode.cl1, PermitType.gwp), isTrue);
+      expect(PtwEngine.asksNumberCode(ProjectCode.cl1, PermitType.enr), isFalse);
+      expect(PtwEngine.asksNumberCode(ProjectCode.cl2, PermitType.tap), isFalse);
     });
 
     test('findClashes detects overlapping TAP KPs & tracks and GWP rooms', () {
@@ -164,10 +215,10 @@ void main() {
         project: ProjectCode.cl1,
         allPermits: permits,
       );
-      expect(rows.length, 4); // CL1-ENR-0001, CL1-GWP-0001, CL1-GWP-0002, CL1-TAP-0001
+      expect(rows.length, 4); // one ENR Notice, two GWPs, one TAP
       final csv = CsvRegisterExporter.toCsv(rows);
       expect(csv.split('\n').first, contains('"Permit No."'));
-      expect(csv, contains('CL1-TAP-0001'));
+      expect(csv, contains('ALS-LT1-Sec01-OPC-TAP-FRM-0001'));
     });
 
     test('validatePermitDateRange enforces 30 days max duration', () {

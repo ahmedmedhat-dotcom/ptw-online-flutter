@@ -1,7 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text, TextField;
 import 'package:pdf/pdf.dart';
 import 'package:printing/printing.dart';
 
+import '../../core/i18n/tr_widgets.dart';
 import '../../core/config/ptw_config.dart';
 import '../../core/logging/error_log.dart';
 import '../../data/models/permit_models.dart';
@@ -20,9 +21,8 @@ class PdfPreviewScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final proj = kProjects[permit.project]!;
     final title =
-        '${permit.displayLabel} · ${proj.prefix}-PMG-FRM-${permit.type.code} Rev A';
+        '${permit.displayLabel} · ${formCode(permit.project, permit.type)} ${formRev(permit.project, permit.type)}';
     final fileName =
         '${(permit.number ?? permit.ref ?? permit.id).replaceAll(' ', '_')}.pdf';
 

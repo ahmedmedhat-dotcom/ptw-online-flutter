@@ -32,10 +32,10 @@ export function supabaseDb(): Db {
       if (ids.length === 0) return [];
       return must(await sb.from('permits').select(cols).in('id', ids)) as PermitRow[];
     },
-    async approvedEnrFor(tapId) {
-      const rows = must(await sb.from('permits').select('id')
-        .eq('tap_id', tapId).eq('type', 'ENR').eq('status', 'approved').limit(1));
-      return (rows ?? []).length > 0;
+    async approvedEnrsFor(tapId) {
+      const rows = must(await sb.from('permits').select('data')
+        .eq('tap_id', tapId).eq('type', 'ENR').eq('status', 'approved')) as Array<{ data: PermitRow['data'] }>;
+      return (rows ?? []).map((r) => r.data);
     },
     async nextNumber(project, type) {
       return must(await sb.rpc('next_permit_number', { p_project: project, p_type: type })) as string;

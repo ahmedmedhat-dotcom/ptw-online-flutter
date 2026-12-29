@@ -34,7 +34,7 @@ An electronic Permit To Work system for railway projects. It turns the official 
 ### Domain in one minute
 
 - **Permit types:** TAP (track access), GWP (general work), SWAP (shared works area), ENR (engineering notice; belongs to a TAP).
-- **Roles:** REQ, PIC, EHS, HOST, PMA (ALSTOM permit manager), PMP (partner permit manager). `PtwEngine.pmOf` picks PMA or PMP.
+- **Roles:** PIC (requests the permit; REQ is old and read-only), EHS, HOST, PMA (ALSTOM permit manager), PMP (partner permit manager). `PtwEngine.pmOf` picks PMA or PMP.
 - **Lifecycle:** REQ submit → PIC check → EHS validate → PM issue (open) → daily book-in/out → weekly renewal → close. Can be returned, cancelled, suspended/resumed.
 - **ENR, two layers:** a Master ENR Notice covers the whole TAP period and must be approved before the TAP is issued; Daily ENR Windows are generated at D-1, requested by the PIC, confirmed by the PM, handed back before book-in completes.
 - **External ENR approval:** Link #1 (Resident Engineer, no account, no PIN) → auto Link #2 (Track Engineer) → approved after both sign. Links are 256-bit, single use, 7-day expiry, stored hashed on the server.

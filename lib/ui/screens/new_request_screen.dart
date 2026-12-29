@@ -1,13 +1,16 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text, TextField;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../core/i18n/tr.dart';
+import '../../core/i18n/tr_widgets.dart';
 import '../../core/config/ptw_config.dart';
 import '../../core/services/image_compressor.dart';
 import '../../core/utils/kp_parser.dart';
 import '../../domain/ptw_engine.dart';
 import '../../state/ptw_controller.dart';
 import '../../theme/alstom_brand_theme.dart';
+import '../widgets/photo_dialog.dart';
 import '../widgets/alstom_widgets.dart';
 import '../widgets/signed_action_helper.dart';
 
@@ -46,8 +49,10 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
   final Set<String> _excludedDates = {};
   final Set<String> _activities = {};
   final Set<String> _hazards = {};
-  final Map<String, TextEditingController> _ehsPermitNums = {};
+  final _otherEhsPermit = TextEditingController();
   final Set<String> _ehsPermitsChecked = {};
+  final List<String> _workersPhotos = [];
+  final Map<String, List<String>> _ehsPhotos = {};
 
   // SWAP Part 3: 3 condition rows
   final List<TextEditingController> _condItem =
@@ -68,9 +73,7 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
     for (final c in _tc.values) {
       c.dispose();
     }
-    for (final c in _ehsPermitNums.values) {
-      c.dispose();
-    }
+    _otherEhsPermit.dispose();
     for (final c in _condItem) {
       c.dispose();
     }
@@ -98,10 +101,10 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
     for (final c in _tc.values) {
       c.clear();
     }
-    for (final c in _ehsPermitNums.values) {
-      c.clear();
-    }
+    _otherEhsPermit.clear();
     _ehsPermitsChecked.clear();
+    _workersPhotos.clear();
+    _ehsPhotos.clear();
     _activities.clear();
     _hazards.clear();
     _workDays
@@ -131,16 +134,32 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
     _roomOwner = (f['roomOwner'] ?? '').toString();
     _hostOwner = (f['host'] ?? '').toString();
     _workersList = f['workersList'] == true;
+    _workersPhotos.addAll(PtwEngine.workersPhotos(f));
+    _ehsPhotos.addAll(PtwEngine.ehsPhotos(f));
 
     _ctrl('prevNo', (f['prevNo'] ?? '').toString());
     _ctrl('reqDate', (f['reqDate'] ?? today).toString());
     _ctrl('subName', (f['subName'] ?? '').toString());
     _ctrl('discipline', (f['discipline'] ?? '').toString());
+    // The PIC makes the request.
+    final (picName, picPhone) = PtwEngine.splitPic(f);
+    final me = state.role == PtwRole.pic ? state.currentUserName : '';
+    _ctrl('pic', picName.isNotEmpty ? picName : me);
+    // A new request starts with the phone this PIC used last.
     _ctrl(
-      'requester',
-      (f['requester'] ?? state.roleNames[PtwRole.req.code] ?? '').toString(),
+      'picPhone',
+      picName.isNotEmpty
+          ? picPhone
+          : (state.permits.where((p) =>
+                      me.isNotEmpty &&
+                      p.type != PermitType.enr &&
+                      PtwEngine.splitPic(p.fields).$1 == me).toList()
+                    ..sort((a, b) => b.updated.compareTo(a.updated)))
+                  .map((p) => PtwEngine.splitPic(p.fields).$2)
+                  .where((x) => x.isNotEmpty)
+                  .firstOrNull ??
+              '',
     );
-    _ctrl('pic', (f['pic'] ?? '').toString());
     _ctrl('workers', (f['workers'] ?? '').toString());
     _ctrl('lookouts', (f['lookouts'] ?? '').toString());
     _ctrl('line', (f['line'] ?? '').toString());
@@ -165,6 +184,7 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
     _ctrl('swap', (f['swap'] ?? '').toString());
     _ctrl('emergency', (f['emergency'] ?? '').toString());
     _ctrl('building', (f['building'] ?? '').toString());
+    _ctrl('numCode', (f['numCode'] ?? '').toString());
     _ctrl('level', (f['level'] ?? '').toString());
     _ctrl('room', (f['room'] ?? '').toString());
     _ctrl('link', (f['link'] ?? '').toString());
@@ -193,9 +213,7 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
       for (final e in (f['ehsP'] as Map).entries) {
         final k = e.key.toString();
         _ehsPermitsChecked.add(k);
-        _ehsPermitNums
-            .putIfAbsent(k, () => TextEditingController())
-            .text = (e.value ?? '').toString();
+        if (k == 'Other') _otherEhsPermit.text = (e.value ?? '').toString();
       }
     }
     if (f['cond'] is List) {
@@ -275,6 +293,13 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
   }
 
   Future<void> _pickCondPhoto(int idx) async {
+    final encoded = await _pickPhoto();
+    if (encoded != null && mounted) {
+      setState(() => _condPhoto[idx] = encoded);
+    }
+  }
+
+  Future<String?> _pickPhoto({double maxSide = 900}) async {
     final src = await showModalBottomSheet<ImageSource>(
       context: context,
       builder: (ctx) => SafeArea(
@@ -294,11 +319,64 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
         ),
       ),
     );
-    if (src == null) return;
-    final encoded = await PtwImageHelper.pickAndEncodeImage(source: src);
-    if (encoded != null && mounted) {
-      setState(() => _condPhoto[idx] = encoded);
-    }
+    if (src == null) return null;
+    return PtwImageHelper.pickAndEncodeImage(source: src, maxSide: maxSide);
+  }
+
+  /// Photos of a document: add (camera or files), see, remove.
+  Widget _photoStrip(List<String> photos, int max, {VoidCallback? onAdded}) {
+    return Wrap(
+      spacing: AlstomSpacing.sm,
+      runSpacing: AlstomSpacing.sm,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        for (final (i, photo) in photos.indexed)
+          InputChip(
+            avatar: const Icon(Icons.image_outlined, size: 18),
+            label: Text('Photo ${i + 1}'),
+            tooltip: tr('Open photo'),
+            onPressed: () => showPhotoDialog(context, photo),
+            deleteButtonTooltipMessage: tr('Remove photo'),
+            onDeleted: () => setState(() => photos.removeAt(i)),
+          ),
+        if (photos.length < max) _uploadButton(photos, onAdded: onAdded),
+      ],
+    );
+  }
+
+  Widget _uploadButton(List<String> photos, {VoidCallback? onAdded}) {
+    return OutlinedButton.icon(
+      onPressed: () async {
+        final photo = await _pickPhoto(maxSide: PtwImageHelper.documentSide);
+        if (photo == null || !mounted) return;
+        setState(() {
+          photos.add(photo);
+          onAdded?.call();
+        });
+      },
+      icon: const Icon(Icons.upload_outlined, size: 18),
+      label: Text(photos.isEmpty ? 'Upload' : 'Upload another'),
+    );
+  }
+
+  Widget _buildWorkersPhotos() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Workers list – photos (up to ${PtwEngine.maxWorkersPhotos})',
+          style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+        ),
+        const SizedBox(height: 6),
+        _photoStrip(
+          _workersPhotos,
+          PtwEngine.maxWorkersPhotos,
+          onAdded: () => _workersList = true,
+        ),
+      ],
+    );
   }
 
   Map<String, dynamic>? _validateAndBuildFields(PermitType type) {
@@ -311,13 +389,20 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
       if (_workFor.isEmpty) errs.add('workFor');
     }
     if (v('reqDate').isEmpty) errs.add('reqDate');
-    if (type != PermitType.swap && v('requester').isEmpty) errs.add('requester');
     if (v('pic').isEmpty) errs.add('pic');
+    if (v('picPhone').isEmpty) errs.add('picPhone');
+    if (v('timeFrom').isEmpty) errs.add('timeFrom');
+    if (v('timeTo').isEmpty) errs.add('timeTo');
     if (v('workers').isEmpty) errs.add('workers');
     if (v('desc').isEmpty) errs.add('desc');
     if (v('dateFrom').isEmpty) errs.add('dateFrom');
     if (v('dateTo').isEmpty) errs.add('dateTo');
     if (v('emergency').isEmpty) errs.add('emergency');
+
+    final project = ref.read(ptwControllerProvider).project;
+    final asksCode = PtwEngine.asksNumberCode(project, type);
+    final numCode = PtwEngine.numberCode(type, v('numCode'));
+    if (asksCode && numCode == null) errs.add('numCode');
 
     if (type == PermitType.tap) {
       if (_kind.isEmpty) errs.add('kind');
@@ -336,10 +421,6 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
       }
       if (_shift.isEmpty) errs.add('shift');
       if (_enrReq.isEmpty) errs.add('enrReq');
-      if (_enrReq.isNotEmpty && _enrReq != 'None') {
-        if (v('timeFrom').isEmpty) errs.add('timeFrom');
-        if (v('timeTo').isEmpty) errs.add('timeTo');
-      }
       if (v('ms').isEmpty) errs.add('ms');
       if (v('ra').isEmpty) errs.add('ra');
       if (_swapYN == 'Yes' && v('swap').isEmpty) errs.add('swap');
@@ -366,9 +447,10 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
       }
     }
 
-    // EHS permits with checked box must have a permit number / text
+    // A selected EHS permit needs its photo ("Other": also which one).
     for (final k in _ehsPermitsChecked) {
-      if ((_ehsPermitNums[k]?.text.trim() ?? '').isEmpty) {
+      if ((_ehsPhotos[k] ?? const []).isEmpty ||
+          (k == 'Other' && _otherEhsPermit.text.trim().isEmpty)) {
         errs.add('ehsP');
       }
     }
@@ -382,6 +464,39 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
         const SnackBar(content: Text('Fill all required fields marked *')),
       );
       return null;
+    }
+
+    final timeErr = PtwEngine.validateDailyTime(
+        {'timeFrom': v('timeFrom'), 'timeTo': v('timeTo')});
+    final phoneOk = PtwEngine.isPhone(v('picPhone'));
+    if (timeErr != null || !phoneOk) {
+      setState(() {
+        if (timeErr != null) _errors.add('timeTo');
+        if (!phoneOk) _errors.add('picPhone');
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(timeErr ??
+              'PIC phone: write the number only, like 0100 000 0001'),
+        ),
+      );
+      return null;
+    }
+
+    if (type == PermitType.tap) {
+      final kpErr = PtwEngine.validateKps(
+          type, {'kpFrom': v('kpFrom'), 'kpTo': v('kpTo')});
+      if (kpErr != null) {
+        setState(() {
+          for (final k in const ['kpFrom', 'kpTo']) {
+            if (PtwFormatters.parseKpMetersOrNull(v(k)) == null) _errors.add(k);
+          }
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(kpErr)),
+        );
+        return null;
+      }
     }
 
     final rangeErr = PtwEngine.validatePermitDateRange(v('dateFrom'), v('dateTo'));
@@ -412,7 +527,7 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
 
     final ehsP = <String, String>{};
     for (final k in _ehsPermitsChecked) {
-      ehsP[k] = _ehsPermitNums[k]?.text.trim() ?? '';
+      ehsP[k] = k == 'Other' ? _otherEhsPermit.text.trim() : '';
     }
 
     final fields = <String, dynamic>{
@@ -421,13 +536,20 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
       if (_company == 'Subcontractor') 'workFor': _workFor,
       'reqDate': v('reqDate'),
       'pic': v('pic'),
+      'picPhone': v('picPhone'),
       'workers': v('workers'),
       'desc': v('desc'),
       'dateFrom': v('dateFrom'),
       'dateTo': v('dateTo'),
-      if (v('timeFrom').isNotEmpty) 'timeFrom': v('timeFrom'),
-      if (v('timeTo').isNotEmpty) 'timeTo': v('timeTo'),
+      'timeFrom': v('timeFrom'),
+      'timeTo': v('timeTo'),
       'emergency': v('emergency'),
+      if (asksCode) 'numCode': numCode,
+      if (_workersPhotos.isNotEmpty) 'workersPhotos': [..._workersPhotos],
+    };
+    final ehsPhotos = {
+      for (final k in _ehsPermitsChecked)
+        if ((_ehsPhotos[k] ?? const []).isNotEmpty) k: [..._ehsPhotos[k]!],
     };
 
     if (type == PermitType.tap) {
@@ -435,7 +557,9 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
         'kind': _kind,
         if (_kind == 'Permit to Resume') 'prevNo': v('prevNo'),
         'discipline': v('discipline'),
-        'requester': v('requester'),
+        // Same person, own box on the form.
+        'requester': PtwEngine.picLabel(
+            {'pic': v('pic'), 'picPhone': v('picPhone')}),
         'lookouts': v('lookouts'),
         'line': v('line'),
         if (v('station').isNotEmpty) 'station': v('station'),
@@ -459,13 +583,16 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
         'ra': v('ra'),
         'workersList': _workersList,
         'ehsP': ehsP,
+        if (ehsPhotos.isNotEmpty) 'ehsPhotos': ehsPhotos,
         'swapYN': _swapYN,
         if (_swapYN == 'Yes') 'swap': v('swap'),
       });
     } else if (type == PermitType.gwp) {
       fields.addAll({
         'discipline': v('discipline'),
-        'requester': v('requester'),
+        // Same person, own box on the form.
+        'requester': PtwEngine.picLabel(
+            {'pic': v('pic'), 'picPhone': v('picPhone')}),
         'building': v('building'),
         if (v('level').isNotEmpty) 'level': v('level'),
         'room': v('room'),
@@ -477,6 +604,7 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
         'ra': v('ra'),
         'workersList': _workersList,
         'ehsP': ehsP,
+        if (ehsPhotos.isNotEmpty) 'ehsPhotos': ehsPhotos,
         'loto': _loto,
         if (_loto == 'Required') 'lotoNo': v('lotoNo'),
         'swapYN': _swapYN,
@@ -512,10 +640,10 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
   }
 
   Future<void> _submit(PtwState state) async {
-    if (state.role != PtwRole.req) {
+    if (state.role != PtwRole.pic) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Only the Requester can submit. Switch "Acting as" to Requester.'),
+          content: Text('Only the PIC can submit. Switch "Acting as" to PIC.'),
         ),
       );
       return;
@@ -542,14 +670,14 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
       );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Request revised and resubmitted to PIC')),
+          const SnackBar(content: Text('Request revised and resubmitted to EHS')),
         );
       }
     } else {
       await ctrl.submitNew(type: type, fields: fields, sign: sign);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Request sent to the PIC')),
+          const SnackBar(content: Text('Request sent to EHS')),
         );
       }
     }
@@ -596,14 +724,14 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
               Text(
                 editing != null
                     ? 'Revise & Resubmit · ${editing.displayLabel}'
-                    : 'New request · ${proj.prefix}',
+                    : 'New request · ${proj.name}',
                 style: tt.displaySmall,
               ),
               const SizedBox(height: 6),
               Text(
-                'Same fields and choices as the paper form ${proj.prefix}-PMG-FRM-${activeType.code}. '
-                'The request goes to the PIC, then EHS${activeType == PermitType.swap ? ', then the Host' : ''}, '
-                'then ${activeType == PermitType.tap ? "the partner's Permit Manager (all TAPs)" : activeType == PermitType.swap ? "the Host's Permit Manager" : "the Permit Manager of the executing company"}.',
+                'Same fields and choices as the paper form ${formCode(proj.code, activeType)}. '
+                'You request it as the PIC. It goes to EHS${activeType == PermitType.swap ? ', then the Host' : ''}, '
+                'then ${activeType == PermitType.swap ? "the Host's Permit Manager" : "the Permit Manager of the executing company"}.',
                 style: tt.bodyMedium?.copyWith(
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
@@ -711,16 +839,21 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
                           suggestions: kDisciplines,
                         ),
                         const SizedBox(height: AlstomSpacing.md),
-                        _textField('Requester (name / mobile) *', 'requester'),
-                        const SizedBox(height: AlstomSpacing.md),
                         _dateField('Date *', 'reqDate'),
                       ],
                       const SizedBox(height: AlstomSpacing.md),
-                      _textField(
-                        activeType == PermitType.swap
-                            ? 'Guest PIC (name / mobile) *'
-                            : 'PIC (name / mobile) *',
-                        'pic',
+                      _responsiveTwoCol(
+                        _textField(
+                          activeType == PermitType.swap
+                              ? 'Guest PIC name *'
+                              : 'PIC name *',
+                          'pic',
+                        ),
+                        _textField(
+                          'PIC phone *',
+                          'picPhone',
+                          keyboardType: TextInputType.phone,
+                        ),
                       ),
                       const SizedBox(height: AlstomSpacing.md),
                       _responsiveTwoCol(
@@ -743,6 +876,7 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
                         const SizedBox(height: AlstomSpacing.lg),
                         _subBanner('Location'),
                         const SizedBox(height: AlstomSpacing.md),
+                        ..._numberCodeField(state.project, activeType),
                         _responsiveTwoCol(
                           _textField('Line / section *', 'line'),
                           _textField('Station', 'station'),
@@ -814,6 +948,7 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
                         ],
                       ] else ...[
                         const SizedBox(height: AlstomSpacing.md),
+                        ..._numberCodeField(state.project, activeType),
                         _responsiveTwoCol(
                           _textField(
                             activeType == PermitType.swap
@@ -865,19 +1000,11 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
                       const SizedBox(height: AlstomSpacing.md),
                       _responsiveTwoCol(
                         _timeField(
-                          activeType == PermitType.tap &&
-                                  _enrReq.isNotEmpty &&
-                                  _enrReq != 'None'
-                              ? 'Daily Time from *'
-                              : 'Time from',
+                          'Daily time from *',
                           'timeFrom',
                         ),
                         _timeField(
-                          activeType == PermitType.tap &&
-                                  _enrReq.isNotEmpty &&
-                                  _enrReq != 'None'
-                              ? 'Daily Time to *'
-                              : 'Time to',
+                          'Daily time to *',
                           'timeTo',
                         ),
                       ),
@@ -948,6 +1075,8 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
                           _textField('Other hazard *', 'hazards_o'),
                         ],
                         const SizedBox(height: AlstomSpacing.lg),
+                        _buildWorkersPhotos(),
+                        const SizedBox(height: AlstomSpacing.lg),
                         _partBanner('PART 3 · AREA CONDITION (with photos)'),
                         const SizedBox(height: AlstomSpacing.md),
                         for (var i = 0; i < 3; i++) ...[
@@ -983,6 +1112,7 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
                           controlAffinity: ListTileControlAffinity.leading,
                           contentPadding: EdgeInsets.zero,
                         ),
+                        _buildWorkersPhotos(),
                         const SizedBox(height: AlstomSpacing.sm),
                         _buildEhsPermitsEditor(
                           activeType == PermitType.tap
@@ -1035,8 +1165,8 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
                             icon: const Icon(Icons.draw_outlined),
                             label: Text(
                               editing != null
-                                  ? 'Sign and resubmit as ${PtwRole.req.label}'
-                                  : 'Sign and submit as ${PtwRole.req.label}',
+                                  ? 'Sign and resubmit as PIC'
+                                  : 'Sign and submit as PIC',
                             ),
                           ),
                           if (editing != null)
@@ -1049,7 +1179,7 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
                       ),
                       const SizedBox(height: AlstomSpacing.sm),
                       Text(
-                        'You sign as the requester with the name at the top (${state.roleNames[state.role.code]?.trim().isNotEmpty == true ? state.roleNames[state.role.code] : 'no name yet'}).',
+                        'You sign once as requester and PIC with the name at the top (${state.currentUserName.isNotEmpty ? state.currentUserName : 'no name yet'}).',
                         style: tt.bodySmall,
                       ),
                     ],
@@ -1170,6 +1300,19 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
     );
   }
 
+  /// LOT 1: the sector or building code that goes into the permit number.
+  List<Widget> _numberCodeField(ProjectCode project, PermitType type) => [
+        if (PtwEngine.asksNumberCode(project, type)) ...[
+          type == PermitType.tap
+              ? _textField('Sector code *', 'numCode',
+                  hint: 'Like Sec01. It goes into the permit number.')
+              : _textField('Building code *', 'numCode',
+                  hint:
+                      'Like EIS01, SER01 or L001. It goes into the permit number.'),
+          const SizedBox(height: AlstomSpacing.md),
+        ],
+      ];
+
   Widget _textField(
     String label,
     String keyName, {
@@ -1190,7 +1333,11 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
       decoration: InputDecoration(
         labelText: label,
         helperText: hint,
-        errorText: hasErr ? 'Required' : null,
+        errorText: !hasErr
+            ? null
+            : (_ctrl(keyName).text.trim().isEmpty
+                ? 'Required'
+                : 'Check this value'),
       ),
     );
   }
@@ -1242,6 +1389,13 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
 
   Widget _timeField(String label, String keyName) {
     final hasErr = _errors.contains(keyName);
+    final minutes = PtwEngine.dailyMinutes({
+      'timeFrom': _ctrl('timeFrom').text,
+      'timeTo': _ctrl('timeTo').text,
+    });
+    final tooLong = keyName == 'timeTo' &&
+        minutes != null &&
+        minutes > PtwEngine.maxShiftHours * 60;
     return TextField(
       controller: _ctrl(keyName),
       readOnly: true,
@@ -1252,7 +1406,14 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
       decoration: InputDecoration(
         labelText: label,
         suffixIcon: const Icon(Icons.access_time_outlined, size: 18),
-        errorText: hasErr ? 'Required' : null,
+        helperText: keyName == 'timeTo'
+            ? (minutes == null
+                ? 'Max ${PtwEngine.maxShiftHours} hours a day'
+                : '${PtwEngine.durationLabel(minutes)} a day')
+            : null,
+        errorText: tooLong
+            ? 'Max ${PtwEngine.maxShiftHours} hours a day (now ${PtwEngine.durationLabel(minutes)})'
+            : (hasErr ? 'Required' : null),
       ),
     );
   }
@@ -1503,52 +1664,65 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
         for (final opt in options)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: CheckboxListTile(
-                    value: _ehsPermitsChecked.contains(opt),
-                    title: Text(opt),
-                    controlAffinity: ListTileControlAffinity.leading,
-                    contentPadding: EdgeInsets.zero,
-                    onChanged: (on) {
-                      setState(() {
-                        _errors.remove('ehsP');
-                        if (on == true) {
+                Row(
+                  children: [
+                    Expanded(
+                      child: CheckboxListTile(
+                        value: _ehsPermitsChecked.contains(opt),
+                        title: Text(opt),
+                        controlAffinity: ListTileControlAffinity.leading,
+                        contentPadding: EdgeInsets.zero,
+                        onChanged: (on) {
+                          setState(() {
+                            _errors.remove('ehsP');
+                            if (on == true) {
+                              _ehsPermitsChecked.add(opt);
+                            } else {
+                              _ehsPermitsChecked.remove(opt);
+                            }
+                          });
+                        },
+                      ),
+                    ),
+                    if ((_ehsPhotos[opt] ?? const []).isEmpty) ...[
+                      const SizedBox(width: 8),
+                      _uploadButton(
+                        _ehsPhotos.putIfAbsent(opt, () => []),
+                        onAdded: () {
                           _ehsPermitsChecked.add(opt);
-                          _ehsPermitNums.putIfAbsent(
-                            opt,
-                            () => TextEditingController(),
-                          );
-                        } else {
-                          _ehsPermitsChecked.remove(opt);
-                        }
-                      });
-                    },
-                  ),
+                          _errors.remove('ehsP');
+                        },
+                      ),
+                    ],
+                  ],
                 ),
-                const SizedBox(width: 8),
-                SizedBox(
-                  width: 150,
-                  child: TextField(
-                    enabled: _ehsPermitsChecked.contains(opt),
-                    controller: _ehsPermitNums.putIfAbsent(
-                      opt,
-                      () => TextEditingController(),
-                    ),
-                    onChanged: (_) => setState(() => _errors.remove('ehsP')),
-                    decoration: InputDecoration(
-                      labelText: opt == 'Other' ? 'Which / No.' : 'No.',
-                      isDense: true,
+                if (opt == 'Other' && _ehsPermitsChecked.contains(opt))
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(start: 40, top: 4),
+                    child: TextField(
+                      controller: _otherEhsPermit,
+                      onChanged: (_) => setState(() => _errors.remove('ehsP')),
+                      decoration: const InputDecoration(
+                        labelText: 'Which permit *',
+                        isDense: true,
+                      ),
                     ),
                   ),
-                ),
+                if (_ehsPermitsChecked.contains(opt) &&
+                    (_ehsPhotos[opt] ?? const []).isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(start: 40, top: 4),
+                    child: _photoStrip(_ehsPhotos[opt]!, PtwEngine.maxEhsPhotos),
+                  ),
               ],
             ),
           ),
         if (hasErr)
           Text(
-            'Enter the permit number for each selected EHS permit',
+            'Upload each selected EHS permit ("Other": also write which one)',
             style: tt.bodySmall?.copyWith(color: AlstomColors.accessibleRed),
           ),
       ],
@@ -1583,8 +1757,8 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
             children: [
               OutlinedButton.icon(
                 onPressed: () => _pickCondPhoto(idx),
-                icon: const Icon(Icons.add_a_photo_outlined, size: 18),
-                label: Text(_condPhoto[idx] == null ? 'Photo before' : 'Replace photo'),
+                icon: const Icon(Icons.upload_outlined, size: 18),
+                label: Text(_condPhoto[idx] == null ? 'Upload photo before' : 'Replace photo'),
               ),
               if (bytes != null) ...[
                 const SizedBox(width: AlstomSpacing.md),

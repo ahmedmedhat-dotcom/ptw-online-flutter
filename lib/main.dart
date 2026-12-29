@@ -1,10 +1,12 @@
 import 'dart:ui';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text, TextField;
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'core/i18n/tr_widgets.dart';
 import 'core/config/backend_config.dart';
 import 'core/logging/error_log.dart';
 import 'data/remote/ptw_backend.dart';
@@ -53,6 +55,7 @@ String? userFacingMessage(Object error) => switch (error) {
       PermitStoreFull() =>
         'Not saved: this device\'s storage is full (mostly photos). Export a '
             'JSON backup from the menu now. Your earlier data is safe.',
+      PtwActionBlocked e => 'Not saved: ${e.message}',
       PtwAccessDenied e => 'Not allowed: ${e.role.label} cannot ${e.action}.',
       _ => null,
     };
@@ -98,6 +101,15 @@ void installGlobalErrorHandlers() {
       );
 }
 
+/// Arabic letters come from the bundled font (no download at run time); letter
+/// spacing is off in Arabic, where letters are joined.
+ThemeData _withArabic(ThemeData t, bool isArabic) => t.copyWith(
+      textTheme: t.textTheme.apply(
+        fontFamilyFallback: const [kArabicFont],
+        letterSpacingFactor: isArabic ? 0 : 1,
+      ),
+    );
+
 class AlstomPtwOnlineApp extends ConsumerWidget {
   const AlstomPtwOnlineApp({super.key});
 
@@ -107,13 +119,19 @@ class AlstomPtwOnlineApp extends ConsumerWidget {
       ptwControllerProvider.select((s) => s.isDarkMode),
     );
 
+    final isArabic =
+        ref.watch(ptwControllerProvider.select((s) => s.isArabic));
+
     return MaterialApp(
+      locale: Locale(isArabic ? 'ar' : 'en'),
+      supportedLocales: const [Locale('en'), Locale('ar')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       title: 'ALSTOM · PTW Online',
       scaffoldMessengerKey: rootMessengerKey,
       debugShowCheckedModeBanner: false,
       themeMode: isDarkMode ? ThemeMode.dark : ThemeMode.light,
-      theme: AlstomBrandTheme.light(),
-      darkTheme: AlstomBrandTheme.dark(),
+      theme: _withArabic(AlstomBrandTheme.light(), isArabic),
+      darkTheme: _withArabic(AlstomBrandTheme.dark(), isArabic),
       // `#/enr-approve?stage=&no=&token=` opens ONLY the external portal, so a
       // link holder is not dropped into the internal app behind it.
       onGenerateInitialRoutes: (initialRoute) {

@@ -136,6 +136,7 @@ class RemotePermitRepository implements PermitRepository {
           Permit.fromJson(LocalPermitRepository.inlineImages(trees[i], images)
               as Map<String, dynamic>),
           rows[i].version,
+          updatedAt: rows[i].updatedAt,
         ),
     ];
   }

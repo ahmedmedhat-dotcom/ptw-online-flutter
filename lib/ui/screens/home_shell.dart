@@ -1,11 +1,13 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text, TextField;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../core/i18n/tr.dart';
+import '../../core/i18n/tr_widgets.dart';
 import '../../core/config/ptw_config.dart';
 import '../../core/logging/error_log.dart';
 import '../../core/utils/kp_parser.dart';
@@ -249,6 +251,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       state.role,
       state.permits,
       now,
+      userName: state.currentUserName,
     ).length;
 
     final cs = Theme.of(context).colorScheme;
@@ -382,19 +385,19 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                         label: Text('$taskCount'),
                         child: const Icon(Icons.assignment_turned_in_outlined),
                       ),
-                      label: 'My tasks',
+                      label: tr('My tasks'),
                     ),
-                    const NavigationDestination(
+                    NavigationDestination(
                       icon: Icon(Icons.list_alt_rounded),
-                      label: 'All permits',
+                      label: tr('All permits'),
                     ),
-                    const NavigationDestination(
+                    NavigationDestination(
                       icon: Icon(Icons.add_circle_outline_rounded),
-                      label: 'New request',
+                      label: tr('New request'),
                     ),
-                    const NavigationDestination(
+                    NavigationDestination(
                       icon: Icon(Icons.table_chart_outlined),
-                      label: 'Register',
+                      label: tr('Register'),
                     ),
                   ],
                 ),
@@ -444,18 +447,18 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     final projectDropdown = DropdownButtonFormField<ProjectCode>(
       initialValue: state.project,
       isExpanded: true,
-      decoration: const InputDecoration(
+      decoration: trDecoration(const InputDecoration(
         labelText: 'Project',
         isDense: true,
         contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      ),
+      )),
       items: [
         for (final p in kProjects.values)
           if (state.availableProjects.contains(p.code))
             DropdownMenuItem(
               value: p.code,
               child: Text(
-                p.displayLabel,
+                p.name,
                 overflow: TextOverflow.ellipsis,
                 style: tt.bodyMedium,
               ),
@@ -469,11 +472,11 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     final roleDropdown = DropdownButtonFormField<PtwRole>(
       initialValue: state.role,
       isExpanded: true,
-      decoration: const InputDecoration(
+      decoration: trDecoration(const InputDecoration(
         labelText: 'Acting as',
         isDense: true,
         contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      ),
+      )),
       items: [
         for (final r in state.availableRoles)
           DropdownMenuItem(
@@ -534,8 +537,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     final utilityActions = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
+        const LanguageButton(),
         IconButton(
-          tooltip: state.isDarkMode ? 'Light mode' : 'Dark mode',
+          tooltip: tr(state.isDarkMode ? 'Light mode' : 'Dark mode'),
           onPressed: ctrl.toggleDarkMode,
           icon: Icon(
             state.isDarkMode
@@ -544,7 +548,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
           ),
         ),
         PopupMenuButton<String>(
-          tooltip: 'More options',
+          tooltip: tr('More options'),
           onSelected: (v) async {
             switch (v) {
               case 'export':
@@ -620,7 +624,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                     const SizedBox(width: AlstomSpacing.lg),
                     Expanded(
                       child: Align(
-                        alignment: Alignment.centerRight,
+                        alignment: AlignmentDirectional.centerEnd,
                         child: controls,
                       ),
                     ),
@@ -633,8 +637,15 @@ class _HomeShellState extends ConsumerState<HomeShell> {
                   children: [
                     Row(
                       children: [
-                        brandBlock,
-                        const Spacer(),
+                        Expanded(
+                          child: Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: brandBlock,
+                            ),
+                          ),
+                        ),
                         utilityActions,
                       ],
                     ),

@@ -5,12 +5,16 @@ import 'package:pdf/widgets.dart' as pw;
 /// and `#sheet` / `.page` in `01_App/index.html`.
 /// DO NOT restyle with app brand colors.
 abstract final class OfficialFormStyles {
-  static const PdfColor navyBar = PdfColor.fromInt(0xFF1F3864);
+  static const PdfColor navyBar = PdfColor.fromInt(0xFF142846);
+  /// Title bars of the SWAP and of the ENR Notice.
+  static const PdfColor swapBar = PdfColor.fromInt(0xFF6B2FB3);
+  static const PdfColor enrBar = PdfColor.fromInt(0xFFC72618);
+  static const PdfColor noteText = PdfColor.fromInt(0xFF7A2E0E);
   static const PdfColor dataBlue = PdfColor.fromInt(0xFF0B3D91);
   static const PdfColor verifyBlue = PdfColor.fromInt(0xFF1D3FBF);
-  static const PdfColor lightBlue = PdfColor.fromInt(0xFFDEEBF7);
-  static const PdfColor greyHeader = PdfColor.fromInt(0xFFF2F2F2);
-  static const PdfColor noteYellow = PdfColor.fromInt(0xFFFFF2CC);
+  static const PdfColor lightBlue = PdfColor.fromInt(0xFFF3F5FD);
+  static const PdfColor greyHeader = PdfColor.fromInt(0xFFF3F5FD);
+  static const PdfColor noteYellow = PdfColor.fromInt(0xFFFEEFC7);
   static const PdfColor cellBorder = PdfColor.fromInt(0xFF9DB0C8);
   static const PdfColor hdrBorder = PdfColor.fromInt(0xFFBFBFBF);
   static const PdfColor black = PdfColors.black;

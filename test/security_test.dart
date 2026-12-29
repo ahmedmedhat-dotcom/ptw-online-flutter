@@ -269,7 +269,7 @@ void main() {
       final ehsPermit = c.state.permits.firstWhere((p) => p.status == 'ehs');
       final pmTap = c.state.permits.firstWhere((p) => p.id == 's7');
 
-      c.setRole(PtwRole.req);
+      c.setRole(PtwRole.host);
       await expectLater(c.approve(permit: ehsPermit, sign: _sign), throwsA(isA<PtwAccessDenied>()));
       c.setRole(PtwRole.pic);
       await expectLater(c.approve(permit: ehsPermit, sign: _sign), throwsA(isA<PtwAccessDenied>()));
@@ -352,7 +352,7 @@ void main() {
         EnrLinkPolicy.check(enr: fresh, stage: 1, token: EnrLinkPolicy.tokenFor(fresh, 1), now: DateTime.now()),
         EnrLinkCheck.valid,
       );
-      c.setRole(PtwRole.req);
+      c.setRole(PtwRole.host);
       await expectLater(c.reissueEnrLink(enr: fresh), throwsA(isA<PtwAccessDenied>()));
     });
 

@@ -78,7 +78,13 @@ abstract final class CsvRegisterExporter {
     final issued = allPermits
         .where((p) => p.project == project && p.number != null && p.number!.isNotEmpty)
         .toList()
-      ..sort((a, b) => (a.number ?? '').compareTo(b.number ?? ''));
+      ..sort((a, b) {
+        // By type, then running number (LOT 1 numbers also name the sector).
+        final t = a.type.code.compareTo(b.type.code);
+        return t != 0
+            ? t
+            : PtwEngine.chronoOf(a.number).compareTo(PtwEngine.chronoOf(b.number));
+      });
 
     return issued.map((p) {
       final enr = p.type == PermitType.tap ? PtwEngine.enrOf(p, allPermits) : null;
@@ -86,11 +92,12 @@ abstract final class CsvRegisterExporter {
           ? allPermits.where((x) => x.id == p.tapId).firstOrNull
           : null;
 
+      final enrTap = PtwEngine.enrTapFields(p, linkedTap);
       final location = switch (p.type) {
         PermitType.tap =>
           'KP ${p.strField('kpFrom')}–${p.strField('kpTo')} ${p.strField('track')}',
         PermitType.enr =>
-          'KP ${linkedTap?.strField('kpFrom') ?? ''}–${linkedTap?.strField('kpTo') ?? ''}',
+          'KP ${enrTap['kpFrom'] ?? ''}–${enrTap['kpTo'] ?? ''}',
         _ => '${p.strField('building')} / ${p.strField('room')}',
       };
 
@@ -102,7 +109,7 @@ abstract final class CsvRegisterExporter {
           : (p.type == PermitType.enr
               ? PtwEngine.enrSummaryLabel(
                   p.fields,
-                  trackOverride: linkedTap?.strField('track') ?? p.strField('track'),
+                  trackOverride: (enrTap['track'] ?? p.strField('track')).toString(),
                 )
               : '');
 
@@ -111,7 +118,7 @@ abstract final class CsvRegisterExporter {
         permitId: p.id,
         permitNo: p.number ?? '',
         type: p.type.code,
-        companyPic: '${PtwEngine.companyName(p.fields)} / ${p.strField('pic')}',
+        companyPic: '${PtwEngine.companyName(p.fields)} / ${PtwEngine.picLabel(p.fields)}',
         location: location,
         dates:
             '${PtwFormatters.fmtDateDmy(p.strField('dateFrom'))} – ${PtwFormatters.fmtDateDmy(p.strField('dateTo'))}',

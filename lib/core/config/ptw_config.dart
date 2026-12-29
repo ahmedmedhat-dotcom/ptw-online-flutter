@@ -20,7 +20,6 @@ class ProjectConfig {
   final String partner;
   final List<String> logoKeys;
 
-  String get displayLabel => '$prefix · $name';
 
   List<String> get companyOptions => ['ALSTOM', partner, 'Subcontractor'];
 
@@ -60,6 +59,21 @@ const Map<ProjectCode, ProjectConfig> kProjects = {
   ),
 };
 
+/// Document code of the issued paper form, printed at the top of each page.
+/// The ENR Notice has none of its own: it is a page of the TAP form.
+String formCode(ProjectCode project, PermitType type) {
+  final t = type == PermitType.enr ? PermitType.tap : type;
+  if (project == ProjectCode.cl1) {
+    return 'ALS-LT1-${t == PermitType.tap ? 'Secxx' : 'EISxx'}-OPC-${t.code}-FRM';
+  }
+  return '${kProjects[project]!.prefix}-PMG-FRM-${t.code}';
+}
+
+/// Revision of the issued paper form. Change it only together with the
+/// contents of the form.
+String formRev(ProjectCode project, PermitType type) =>
+    type == PermitType.swap && project != ProjectCode.cl1 ? 'Rev A' : 'Rev B';
+
 ProjectCode projectFromPrefix(String? prefix) {
   return switch (prefix?.toUpperCase()) {
     'CL2' => ProjectCode.cl2,
@@ -71,8 +85,9 @@ ProjectCode projectFromPrefix(String? prefix) {
 
 /// Roles matching `ROLES` in `01_App/index.html`.
 enum PtwRole {
+  /// Kept for signatures made before the PIC became the requester.
   req('REQ', 'Requester'),
-  pic('PIC', 'PIC · Checker'),
+  pic('PIC', 'PIC · Requester'),
   ehs('EHS', 'EHS · Validator'),
   host('HOST', 'Host (area owner)'),
   pma('PMA', 'Permit Manager · ALSTOM'),
@@ -81,6 +96,15 @@ enum PtwRole {
   const PtwRole(this.code, this.label);
   final String code;
   final String label;
+
+  /// Roles a user can act as.
+  static List<PtwRole> get active =>
+      values.where((r) => r != PtwRole.req).toList();
+
+  /// The role to start with; an account that only has the old Requester role
+  /// can still read.
+  static PtwRole firstOf(Set<PtwRole> allowed) =>
+      active.where(allowed.contains).firstOrNull ?? PtwRole.req;
 
   static PtwRole fromCode(String? code) {
     return PtwRole.values.firstWhere(
@@ -151,7 +175,7 @@ const Map<String, StatusMeta> kPermitStatuses = {
   'closing': StatusMeta('Closure requested', StatusKind.wait),
   'closed': StatusMeta('Closed', StatusKind.neutral),
   'cancelled': StatusMeta('Cancelled', StatusKind.bad),
-  'rejected': StatusMeta('Returned to requester', StatusKind.bad),
+  'rejected': StatusMeta('Returned to PIC', StatusKind.bad),
   'enr-sent': StatusMeta('Sent to ENR resident engineer', StatusKind.wait),
   'enr-endorsed': StatusMeta('Endorsed · waiting track engineering', StatusKind.wait),
   'approved': StatusMeta('Approved by ENR', StatusKind.open),
@@ -221,6 +245,7 @@ const List<String> kTapEhsPermits = [
   'Work at height',
   'Lifting',
   'Excavation',
+  'Confined space',
   'Other',
 ];
 
@@ -230,6 +255,7 @@ const List<String> kGwpEhsPermits = [
   'Work at height',
   'Lifting',
   'Electrical',
+  'Confined space',
   'Other',
 ];
 

@@ -1,10 +1,11 @@
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text, TextField;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../core/i18n/tr_widgets.dart';
 import '../../core/config/ptw_config.dart';
 import '../../core/utils/site_brief_formatter.dart';
 import '../../data/models/permit_models.dart';
@@ -56,7 +57,8 @@ class _PermitsListDetailViewState extends ConsumerState<PermitsListDetailView> {
       ..sort((a, b) => b.updated.compareTo(a.updated));
 
     final todos =
-        PtwEngine.todosForRole(projectPermits, state.role, state.permits, now);
+        PtwEngine.todosForRole(projectPermits, state.role, state.permits, now,
+            userName: state.currentUserName);
     // The ENR Notice is part of its TAP: it is not listed on its own, and a
     // task on it shows on the TAP.
     for (final e in projectPermits) {
@@ -116,7 +118,7 @@ class _PermitsListDetailViewState extends ConsumerState<PermitsListDetailView> {
     ).length;
 
     final emptyMsg = widget.tasksOnly
-        ? 'Nothing waits for ${state.role.label} in ${proj.prefix}. Switch “Acting as” to see another role\'s tasks.'
+        ? 'Nothing waits for ${state.role.label} in ${proj.name}. Switch “Acting as” to see another role\'s tasks.'
         : 'No permits match.';
 
     return LayoutBuilder(
@@ -148,7 +150,7 @@ class _PermitsListDetailViewState extends ConsumerState<PermitsListDetailView> {
                   style: tt.displaySmall,
                 ),
                 Text(
-                  proj.prefix,
+                  proj.name,
                   style: tt.headlineMedium?.copyWith(color: cs.onSurfaceVariant),
                 ),
                 if (widget.tasksOnly)
@@ -369,10 +371,10 @@ class _PermitsListDetailViewState extends ConsumerState<PermitsListDetailView> {
           child: DropdownButtonFormField<PermitType?>(
             initialValue: state.typeFilter,
             isExpanded: true,
-            decoration: const InputDecoration(
+            decoration: trDecoration(const InputDecoration(
               isDense: true,
               contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            ),
+            )),
             items: [
               const DropdownMenuItem<PermitType?>(
                 value: null,

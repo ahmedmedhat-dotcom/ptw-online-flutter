@@ -235,6 +235,9 @@ class SupabasePtwBackend implements PtwBackend {
         state: (d['state'] ?? 'completed').toString(),
         stage: stage,
         permit: Permit.fromJson(Map<String, dynamic>.from(d['enr'] as Map)),
+        tap: d['tap'] is Map
+            ? Permit.fromJson(Map<String, dynamic>.from(d['tap'] as Map))
+            : null,
         code: d['code'] as String?,
       );
 

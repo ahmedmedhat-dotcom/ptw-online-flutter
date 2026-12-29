@@ -1,12 +1,12 @@
-import 'dart:convert';
-
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Text, TextField;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../core/i18n/tr_widgets.dart';
 import '../../core/config/ptw_config.dart';
 import '../../core/utils/csv_exporter.dart';
+import '../../core/utils/excel_register.dart';
 import '../../core/utils/kp_parser.dart';
 import '../../domain/signature_registry.dart';
 import '../../state/ptw_controller.dart';
@@ -62,12 +62,12 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
               const AlstomGradientBar(),
               const SizedBox(height: AlstomSpacing.sm),
               Text(
-                'Permit register · ${proj.prefix}',
+                'Permit register · ${proj.name}',
                 style: tt.displaySmall,
               ),
               const SizedBox(height: 4),
               Text(
-                'Every permit is entered here automatically with its number when it is issued, and updated when it is suspended, cancelled or closed (Annex E).',
+                'Every permit is entered here automatically with its number when it is issued, and updated when it is suspended, cancelled or closed (Annex D).',
                 style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
               ),
               const SizedBox(height: AlstomSpacing.md),
@@ -99,23 +99,31 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                   ),
                   ElevatedButton.icon(
                     onPressed: () async {
-                      final csvBom = CsvRegisterExporter.toCsv(
-                        rows,
-                        includeUtf8Bom: true,
+                      final template = await rootBundle
+                          .load(ExcelRegister.assetOf(state.project));
+                      final bytes = ExcelRegister.fill(
+                        Uint8List.sublistView(template),
+                        ExcelRegister.rows(
+                          project: state.project,
+                          allPermits: state.permits,
+                        ),
                       );
-                      final bytes = Uint8List.fromList(utf8.encode(csvBom));
-                      final xFile = XFile.fromData(
-                        bytes,
-                        mimeType: 'text/csv',
-                        name: '${proj.prefix}-PMG-Permit-Register.csv',
-                      );
+                      final name = ExcelRegister.fileNameOf(state.project);
                       await Share.shareXFiles(
-                        [xFile],
+                        [
+                          XFile.fromData(
+                            bytes,
+                            mimeType:
+                                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                            name: name,
+                          ),
+                        ],
+                        fileNameOverrides: [name],
                         subject: '${proj.prefix} Permit Register',
                       );
                     },
                     icon: const Icon(Icons.download_outlined, size: 18),
-                    label: const Text('Export CSV for Excel'),
+                    label: const Text('Export Excel register'),
                   ),
                 ],
               ),
@@ -198,7 +206,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
-                      'Showing ${visibleRows.length} of ${rows.length} · the CSV export has all of them',
+                      'Showing ${visibleRows.length} of ${rows.length} · the Excel register has all of them',
                       style:
                           tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
                     ),
@@ -299,7 +307,7 @@ class _MobileRegisterCards extends StatelessWidget {
                       ),
                       const SizedBox(height: 8),
                       _kv('Company / PIC', r.companyPic, tt),
-                      _kv('Location', r.location, tt),
+                      _kv('Location', r.location, tt, typed: true),
                       _kv('Dates', r.dates, tt),
                       if (r.enrNoticeNo.isNotEmpty)
                         _kv('ENR Notice No.', r.enrNoticeNo, tt),
@@ -319,7 +327,7 @@ class _MobileRegisterCards extends StatelessWidget {
     );
   }
 
-  Widget _kv(String label, String val, TextTheme tt) {
+  Widget _kv(String label, String val, TextTheme tt, {bool typed = false}) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
@@ -330,7 +338,7 @@ class _MobileRegisterCards extends StatelessWidget {
             child: Text(label, style: tt.bodySmall),
           ),
           Expanded(
-            child: Text(val, style: tt.bodyMedium),
+            child: Text(val, style: tt.bodyMedium, typed: typed),
           ),
         ],
       ),

@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../domain/ptw_engine.dart';
+import '../core/i18n/tr.dart';
 import '../core/config/ptw_config.dart';
 import '../core/logging/error_log.dart';
 import '../core/security/pin_hasher.dart';
@@ -42,7 +45,7 @@ class PtwState {
   const PtwState({
     this.loading = true,
     this.project = ProjectCode.cl1,
-    this.role = PtwRole.req,
+    this.role = PtwRole.pic,
     this.activeTab = PtwTab.tasks,
     this.selectedPermitId,
     this.editingPermitId,
@@ -53,6 +56,7 @@ class PtwState {
     this.searchQuery = '',
     this.typeFilter,
     this.isDarkMode = false,
+    this.isArabic = false,
     this.permits = const [],
     this.roleNames = const {},
     this.signatures = const {},
@@ -76,6 +80,9 @@ class PtwState {
   final String searchQuery;
   final PermitType? typeFilter;
   final bool isDarkMode;
+
+  /// Language of the screens; data and forms stay in English.
+  final bool isArabic;
   final List<Permit> permits;
   final Map<String, String> roleNames;
   final Map<String, StoredSignatureProfile> signatures;
@@ -110,10 +117,10 @@ class PtwState {
   /// Roles this user may act as in the current project. Local demo mode
   /// allows every role (picked on the device).
   List<PtwRole> get availableRoles => remote
-      ? PtwRole.values
+      ? PtwRole.active
           .where((r) => account?.rolesFor(project).contains(r) ?? false)
           .toList()
-      : PtwRole.values;
+      : PtwRole.active;
 
   List<ProjectCode> get availableProjects =>
       remote ? (account?.projects ?? const []) : ProjectCode.values;
@@ -155,6 +162,7 @@ class PtwState {
     PermitType? typeFilter,
     bool clearTypeFilter = false,
     bool? isDarkMode,
+    bool? isArabic,
     List<Permit>? permits,
     Map<String, String>? roleNames,
     Map<String, StoredSignatureProfile>? signatures,
@@ -188,6 +196,7 @@ class PtwState {
       searchQuery: searchQuery ?? this.searchQuery,
       typeFilter: clearTypeFilter ? null : (typeFilter ?? this.typeFilter),
       isDarkMode: isDarkMode ?? this.isDarkMode,
+      isArabic: isArabic ?? this.isArabic,
       permits: permits ?? this.permits,
       roleNames: roleNames ?? this.roleNames,
       signatures: signatures ?? this.signatures,
@@ -256,6 +265,7 @@ class PtwController extends StateNotifier<PtwState> {
             );
 
   Future<void> init() async {
+    await _loadLanguage();
     _signingKey = await SigningKeyStore.loadOrCreate();
     if (_remote != null) {
       await _initRemote();
@@ -319,7 +329,7 @@ class PtwController extends StateNotifier<PtwState> {
       project: project,
       role: roles.isEmpty
           ? state.role
-          : PtwRole.values.firstWhere(roles.contains),
+          : PtwRole.firstOf(roles),
       permits: permits,
       signatures: signs,
       storageError: error,
@@ -357,11 +367,17 @@ class PtwController extends StateNotifier<PtwState> {
     _syncing = true;
     var refusedAny = false;
     try {
-      final entries = List<OutboxEntry>.from(await _outbox.load());
-      final sent = <OutboxEntry>{};
-      for (var i = 0; i < entries.length; i++) {
-        final e = entries[i];
-        if (e.refusal != null || e.userId != uid) continue;
+      final tried = <String>{};
+      while (true) {
+        // Read again each time: the user may add changes while one is sent.
+        final e = (await _outbox.load())
+            .where((e) =>
+                e.refusal == null &&
+                e.userId == uid &&
+                !tried.contains(_entryKey(e)))
+            .firstOrNull;
+        if (e == null) break;
+        tried.add(_entryKey(e));
         try {
           final saved = await remote.commit(
             [e.permit],
@@ -369,60 +385,98 @@ class PtwController extends StateNotifier<PtwState> {
             role: e.role,
             baseVersions: {e.permit.id: e.baseVersion},
           );
-          sent.add(e);
+          await _settleQueued(e, savedVersion: remote.versionOf(e.permit.id));
           _mergeLocal(saved);
+          _overlayQueued();
         } on BackendRejected catch (err) {
           if (err.status == 0) break; // still offline
           ErrorLog.record('outbox.sync', err);
-          entries[i] = e.refused(err.message.isEmpty ? 'refused' : err.message);
+          await _settleQueued(e,
+              refusal: err.message.isEmpty ? 'refused' : err.message);
           refusedAny = true;
         }
       }
-      entries.removeWhere(sent.contains);
-      await _outbox.save(entries);
-      state = state.copyWith(outbox: entries);
       if (refusedAny) await refreshFromServer();
     } finally {
       _syncing = false;
     }
   }
 
+  static String _entryKey(OutboxEntry e) => jsonEncode(e.toJson());
+
+  Future<void> _outboxTail = Future<void>.value();
+
+  /// Changes the stored queue, one change at a time and always from its
+  /// latest content, so an entry added meanwhile is never overwritten.
+  Future<void> _updateOutbox(
+      void Function(List<OutboxEntry> entries) change) {
+    final run = _outboxTail.then((_) async {
+      final entries = List<OutboxEntry>.from(await _outbox.load());
+      change(entries);
+      await _outbox.save(entries);
+      state = state.copyWith(outbox: entries);
+    });
+    _outboxTail = run.then<void>((_) {}, onError: (Object _) {});
+    return run;
+  }
+
+  /// Records the server's answer to [sent]. When the user changed the same
+  /// permit again meanwhile, that newer snapshot builds on [sent]: it follows
+  /// the new server version, or is refused with it.
+  Future<void> _settleQueued(OutboxEntry sent,
+          {int? savedVersion, String? refusal}) =>
+      _updateOutbox((entries) {
+        final i = entries.indexWhere((e) =>
+            e.refusal == null &&
+            e.userId == sent.userId &&
+            e.permit.id == sent.permit.id);
+        if (i < 0) return;
+        if (refusal != null) {
+          entries[i] = entries[i].refused(refusal);
+        } else if (_entryKey(entries[i]) == _entryKey(sent)) {
+          entries.removeAt(i);
+        } else {
+          entries[i] = OutboxEntry(
+            permit: entries[i].permit,
+            baseVersion: savedVersion,
+            role: entries[i].role,
+            userId: entries[i].userId,
+            savedAt: entries[i].savedAt,
+          );
+        }
+      });
+
   /// Removes refused offline changes after the user has seen them.
   Future<void> dismissRefusedSync() async {
-    final keep = state.outbox.where((e) => e.refusal == null).toList();
-    await _outbox.save(keep);
-    state = state.copyWith(outbox: keep);
+    await _updateOutbox(
+        (entries) => entries.removeWhere((e) => e.refusal != null));
   }
 
   Future<void> _enqueue(Permit permit, BackendRejected cause) async {
     final uid = state.account?.userId;
     if (uid == null) throw cause;
-    final entries = List<OutboxEntry>.from(await _outbox.load());
-    final idx = entries.indexWhere((e) =>
-        e.permit.id == permit.id && e.refusal == null && e.userId == uid);
+    final role = state.role;
+    final version = _remote!.versionOf(permit.id);
     final now = DateTime.now().millisecondsSinceEpoch;
-    if (idx >= 0) {
+    await _updateOutbox((entries) {
+      final idx = entries.indexWhere((e) =>
+          e.permit.id == permit.id && e.refusal == null && e.userId == uid);
       // One snapshot per permit, all by the same role (the server checks every
       // new signature against the sender).
-      if (entries[idx].role != state.role) throw cause;
-      entries[idx] = OutboxEntry(
+      if (idx >= 0 && entries[idx].role != role) throw cause;
+      final entry = OutboxEntry(
         permit: permit,
-        baseVersion: entries[idx].baseVersion,
-        role: state.role,
+        baseVersion: idx >= 0 ? entries[idx].baseVersion : version,
+        role: role,
         userId: uid,
         savedAt: now,
       );
-    } else {
-      entries.add(OutboxEntry(
-        permit: permit,
-        baseVersion: _remote!.versionOf(permit.id),
-        role: state.role,
-        userId: uid,
-        savedAt: now,
-      ));
-    }
-    await _outbox.save(entries);
-    state = state.copyWith(outbox: entries);
+      if (idx >= 0) {
+        entries[idx] = entry;
+      } else {
+        entries.add(entry);
+      }
+    });
     _mergeLocal([permit]);
   }
 
@@ -554,7 +608,7 @@ class PtwController extends StateNotifier<PtwState> {
       final allowed = state.account?.rolesFor(project) ?? const <PtwRole>{};
       if (allowed.isEmpty) return;
       if (!allowed.contains(role)) {
-        role = PtwRole.values.firstWhere(allowed.contains);
+        role = PtwRole.firstOf(allowed);
       }
     }
     state = state.copyWith(
@@ -627,6 +681,22 @@ class PtwController extends StateNotifier<PtwState> {
     state = state.copyWith(isDarkMode: !state.isDarkMode);
   }
 
+  static const _langKey = 'ptw.lang';
+
+  Future<void> _loadLanguage() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    AppLang.isArabic = prefs.getString(_langKey) == 'ar';
+    state = state.copyWith(isArabic: AppLang.isArabic);
+  }
+
+  Future<void> setArabic(bool on) async {
+    AppLang.isArabic = on;
+    state = state.copyWith(isArabic: on);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_langKey, on ? 'ar' : 'en');
+  }
+
   void startEditReturnedPermit(Permit permit) {
     state = state.copyWith(
       editingPermitId: permit.id,
@@ -658,6 +728,7 @@ class PtwController extends StateNotifier<PtwState> {
     final copied = Map<String, dynamic>.from(source.fields)
       ..['kind'] = 'New permit'
       ..remove('prevNo')
+      ..remove('ehsPhotos') // a new period needs its own EHS permits
       ..['reqDate'] = PtwFormatters.isoDate(nowDate)
       ..['dateFrom'] = PtwFormatters.isoDate(nextFrom)
       ..['dateTo'] = PtwFormatters.isoDate(nextTo)
@@ -734,6 +805,21 @@ class PtwController extends StateNotifier<PtwState> {
       ErrorLog.record('access', err);
       throw err;
     }
+  }
+
+  /// Refuses an action the permit's state does not allow.
+  void _block(String? reason) {
+    if (reason == null) return;
+    final err = PtwActionBlocked(reason);
+    ErrorLog.record('blocked', err);
+    throw err;
+  }
+
+  void _checkForm(PermitType type, Map<String, dynamic> fields) {
+    _block(PtwEngine.validatePermitDateRange(
+        fields['dateFrom']?.toString(), fields['dateTo']?.toString()));
+    _block(PtwEngine.validateKps(type, fields));
+    _block(PtwEngine.validateDailyTime(fields));
   }
 
   /// External-portal actions carry no role: the link token is the credential.
@@ -887,8 +973,18 @@ class PtwController extends StateNotifier<PtwState> {
     if (remote == null) return 'local';
     final view = await remote.backend
         .openExternalEnr(number: number, stage: stage, token: token);
-    _mergeLocal([_externalCopy(view, token)]);
+    _mergeExternal(view, token);
     return view.state;
+  }
+
+  /// The link's TAP carries only its location: it never replaces the full
+  /// permit on the device of a signed-in user who opens the link.
+  void _mergeExternal(ExternalEnrView view, String token) {
+    final tap = view.tap;
+    _mergeLocal([
+      _externalCopy(view, token),
+      if (tap != null && !state.permits.any((p) => p.id == tap.id)) tap,
+    ]);
   }
 
   Permit _externalCopy(ExternalEnrView view, String token) {
@@ -909,6 +1005,7 @@ class PtwController extends StateNotifier<PtwState> {
     required HandSignResult sign,
   }) async {
     _ensure(PtwAccessPolicy.canSubmit(state.role), 'submit');
+    _checkForm(type, fields);
     final now = DateTime.now().millisecondsSinceEpoch;
     final sig =
         _buildStampedSig(formFields: fields, sign: sign, timestamp: now);
@@ -917,10 +1014,11 @@ class PtwController extends StateNotifier<PtwState> {
       project: state.project,
       type: type,
       ref: PtwFormatters.generateRequestRef(),
-      status: 'pic',
+      status: 'ehs',
       updated: now,
       fields: fields,
-      signatures: {'req': sig},
+      // One act of the PIC is both the request and the PIC's approval.
+      signatures: {'req': sig, 'pic': sig},
       log: [_logEntry(now, 'Request submitted')],
     );
     await _upsertPermits([p]);
@@ -941,17 +1039,18 @@ class PtwController extends StateNotifier<PtwState> {
     _ensure(
         PtwAccessPolicy.canSubmit(state.role) && existing.status == 'rejected',
         'resubmit');
+    _checkForm(existing.type, updatedFields);
     final now = DateTime.now().millisecondsSinceEpoch;
     final sig =
         _buildStampedSig(formFields: updatedFields, sign: sign, timestamp: now);
     final sigs = Map<String, SignatureRecord>.from(existing.signatures)
-      ..remove('pic')
       ..remove('ehs')
       ..remove('host')
-      ..['req'] = sig;
+      ..['req'] = sig
+      ..['pic'] = sig;
 
     final updated = existing.copyWith(
-      status: 'pic',
+      status: 'ehs',
       updated: now,
       fields: updatedFields,
       signatures: sigs,
@@ -1046,7 +1145,6 @@ class PtwController extends StateNotifier<PtwState> {
     _ensure(PtwAccessPolicy.isPm(state.role, tap) && tap.status == 'pm',
         'create ENR notice');
     final now = DateTime.now().millisecondsSinceEpoch;
-    final oldEnr = PtwEngine.enrOf(tap, state.permits);
     final number = PtwEngine.nextPermitNumber(
       state.project,
       PermitType.enr,
@@ -1067,7 +1165,7 @@ class PtwController extends StateNotifier<PtwState> {
     final fields = <String, dynamic>{
       ...enrFormFields,
       'company': PtwEngine.companyName(tap.fields),
-      'pic': tap.strField('pic'),
+      'pic': PtwEngine.picLabel(tap.fields),
       'track': tapTrack,
       'adjacentTrack': PtwEngine.adjacentTrack(tapTrack) ?? '',
       'enrSummary':
@@ -1076,6 +1174,7 @@ class PtwController extends StateNotifier<PtwState> {
           '${PtwFormatters.fmtDateDmy(df)} – ${PtwFormatters.fmtDateDmy(dt)}',
       'times': '${tf.isNotEmpty ? tf : '–'} – ${tt.isNotEmpty ? tt : '–'}',
       'desc': tap.strField('desc'),
+      'tapScope': PtwEngine.tapScope(tap.fields),
       'workDays': tap.workingDays(),
       if (tap.excludedDates().isNotEmpty) 'excludedDates': tap.excludedDates(),
       ...stage1Link,
@@ -1102,8 +1201,18 @@ class PtwController extends StateNotifier<PtwState> {
     );
 
     final toSave = <Permit>[enr, updatedTap];
-    if (oldEnr != null && oldEnr.status == 'returned') {
-      toSave.add(oldEnr.copyWith(status: 'enr-rejected', updated: now));
+    // Replaced: returned by ENR, or signed for details that have changed.
+    for (final x in state.permits) {
+      if (x.type == PermitType.enr &&
+          x.tapId == tap.id &&
+          x.status != 'enr-rejected' &&
+          (x.status == 'returned' || !PtwEngine.isEnrCurrent(x, tap))) {
+        toSave.add(x.copyWith(
+          status: 'enr-rejected',
+          updated: now,
+          log: [...x.log, _logEntry(now, 'Replaced by ENR Notice $number')],
+        ));
+      }
     }
     await _upsertPermits(toSave);
     return enr;
@@ -1136,7 +1245,7 @@ class PtwController extends StateNotifier<PtwState> {
           'reason': returnReason,
           'signature': signatureBase64 ?? '',
         });
-        _mergeLocal([_externalCopy(view, linkToken)]);
+        _mergeExternal(view, linkToken);
         return;
       }
     } else {
@@ -1282,7 +1391,7 @@ class PtwController extends StateNotifier<PtwState> {
         'enrRefNo': enrRefNo ?? '',
         'signature': signatureBase64,
       });
-      _mergeLocal([_externalCopy(view, linkToken)]);
+      _mergeExternal(view, linkToken);
       return;
     }
     final cleanName = engineerName.trim();
@@ -1335,6 +1444,7 @@ class PtwController extends StateNotifier<PtwState> {
       permit.project,
       permit.type,
       state.permits,
+      fields: permit.fields,
     );
     final sig =
         _buildStampedSig(formFields: permit.fields, sign: sign, timestamp: now);
@@ -1345,6 +1455,9 @@ class PtwController extends StateNotifier<PtwState> {
     final daily = PtwEngine.needsEnr(permit)
         ? PtwEngine.generateDailyWindows(permit, masterEnr)
         : permit.dailyWindows;
+    if (daily.isEmpty && PtwEngine.needsEnr(permit)) {
+      _block('The ENR Notice has no working day inside the permit dates.');
+    }
 
     final updated = permit.copyWith(
       number: number,
@@ -1374,6 +1487,7 @@ class PtwController extends StateNotifier<PtwState> {
     required HandSignResult sign,
   }) async {
     _ensure(PtwAccessPolicy.canPicOrPm(state.role, tap), 'request daily ENR');
+    _checkWindow(tap, windowId, const {'planned'});
     final now = DateTime.now().millisecondsSinceEpoch;
     final sig =
         _buildStampedSig(formFields: tap.fields, sign: sign, timestamp: now);
@@ -1425,6 +1539,7 @@ class PtwController extends StateNotifier<PtwState> {
     required HandSignResult sign,
   }) async {
     _ensure(PtwAccessPolicy.isPm(state.role, tap), 'confirm daily ENR');
+    _checkWindow(tap, windowId, const {'planned', 'requested'});
     final now = DateTime.now().millisecondsSinceEpoch;
     final sig =
         _buildStampedSig(formFields: tap.fields, sign: sign, timestamp: now);
@@ -1467,7 +1582,13 @@ class PtwController extends StateNotifier<PtwState> {
     required bool cancelledByEnr,
     required String reason,
   }) async {
-    _ensure(PtwAccessPolicy.canPicOrPm(state.role, tap), 'cancel daily ENR');
+    _ensure(
+        cancelledByEnr
+            ? PtwAccessPolicy.isPm(state.role, tap)
+            : PtwAccessPolicy.canPicOrPm(state.role, tap),
+        'cancel daily ENR');
+    _checkWindow(
+        tap, windowId, const {'planned', 'requested', 'confirmed'});
     final now = DateTime.now().millisecondsSinceEpoch;
     final nextStatus = cancelledByEnr ? 'cancelled-enr' : 'not-used';
     DailyEnrWindow? target;
@@ -1486,6 +1607,13 @@ class PtwController extends StateNotifier<PtwState> {
     final label = cancelledByEnr ? 'Cancelled by ENR' : 'Not used (Contractor)';
     final updated = tap.copyWith(
       updated: now,
+      // A book-in still waiting for this window can no longer be answered.
+      bookins: [
+        for (final b in tap.bookins)
+          b.state == 'requested' && b.dailyWindowId == windowId
+              ? b.copyWith(state: 'done')
+              : b,
+      ],
       dailyWindows: updatedWindows,
       log: [
         ...tap.log,
@@ -1496,6 +1624,17 @@ class PtwController extends StateNotifier<PtwState> {
       ],
     );
     await _upsertPermits([updated]);
+  }
+
+  void _checkWindow(Permit tap, String windowId, Set<String> from) {
+    if (tap.status != 'open') {
+      _block('The permit is not open (${statusMeta(tap.status).label}).');
+    }
+    final w = tap.dailyWindows.where((w) => w.id == windowId).firstOrNull;
+    if (w != null && !from.contains(w.status)) {
+      _block('The daily window of ${PtwFormatters.fmtDateDmy(w.date)} is '
+          'already "${w.status}".');
+    }
   }
 
   Future<void> requestBookIn({
@@ -1509,12 +1648,26 @@ class PtwController extends StateNotifier<PtwState> {
     String? dailyWindowId,
   }) async {
     _ensure(state.role == PtwRole.pic, 'book in');
-    final now = DateTime.now().millisecondsSinceEpoch;
+    _block(PtwEngine.bookOwnerBlock(permit, state.currentUserName));
+    final nowDt = DateTime.now();
+    final now = nowDt.millisecondsSinceEpoch;
+    final eff = PtwEngine.effectiveStatus(permit, nowDt);
+    if (eff != 'open') {
+      _block('Book-in needs an open permit (now: ${statusMeta(eff).label}).');
+    }
+    if (PtwEngine.activeBookIn(permit) != null) {
+      _block('The previous book-in is not finished yet.');
+    }
+    _block(PtwEngine.bookInBlockReason(permit, nowDt));
     final matchedWindowId = dailyWindowId ??
-        PtwEngine.currentConfirmedDailyWindow(permit, DateTime.now())?.id;
+        PtwEngine.currentConfirmedDailyWindow(permit, nowDt)?.id;
+    final window = permit.dailyWindows
+        .where((w) => w.id == matchedWindowId)
+        .firstOrNull;
     final rec = BookInRecord(
       id: PtwFormatters.generateUid(),
-      date: PtwFormatters.isoDate(),
+      date: window?.date ??
+          PtwEngine.shiftDate(nowDt, blockStart.trim(), blockEnd.trim()),
       blockPost: blockPost.trim(),
       blockNo: blockNo.trim(),
       blockStart: blockStart.trim(),
@@ -1540,6 +1693,17 @@ class PtwController extends StateNotifier<PtwState> {
   }) async {
     _ensure(PtwAccessPolicy.isPm(state.role, permit), 'give go-ahead');
     final now = DateTime.now().millisecondsSinceEpoch;
+    final eff = PtwEngine.effectiveStatus(permit, DateTime.now());
+    if (eff != 'open' && eff != 'overdue') {
+      _block('Go-ahead needs an open permit (now: ${statusMeta(eff).label}).');
+    }
+    final waiting =
+        permit.bookins.where((b) => b.state == 'requested').firstOrNull;
+    if (waiting == null) _block('There is no book-in waiting for a go-ahead.');
+    if (permit.dailyWindows.any((w) =>
+        w.id == waiting!.dailyWindowId && w.status != 'confirmed')) {
+      _block('The daily ENR window of this book-in is not confirmed.');
+    }
     final sig =
         _buildStampedSig(formFields: permit.fields, sign: sign, timestamp: now);
     String? linkedWinId;
@@ -1577,6 +1741,10 @@ class PtwController extends StateNotifier<PtwState> {
     String? handbackNote,
   }) async {
     _ensure(state.role == PtwRole.pic, 'book out');
+    if (!PtwEngine.peopleOnTrack(permit)) {
+      _block('There is no book-in to book out.');
+    }
+    _block(PtwEngine.bookOwnerBlock(permit, state.currentUserName, out: true));
     final nowDt = DateTime.now();
     final now = nowDt.millisecondsSinceEpoch;
     var isLate = false;
@@ -1642,6 +1810,9 @@ class PtwController extends StateNotifier<PtwState> {
     required HandSignResult sign,
   }) async {
     _ensure(PtwAccessPolicy.isPm(state.role, permit), 'record book-out');
+    if (!permit.bookins.any((b) => b.state == 'out')) {
+      _block('The PIC has not booked out yet.');
+    }
     final now = DateTime.now().millisecondsSinceEpoch;
     final sig =
         _buildStampedSig(formFields: permit.fields, sign: sign, timestamp: now);
@@ -1692,7 +1863,9 @@ class PtwController extends StateNotifier<PtwState> {
     final list = List<RenewalRecord>.from(permit.renewals);
     var idx = list.indexWhere((r) => r.pm == null);
     if (idx < 0) {
-      if (list.length >= 4) return;
+      if (list.length >= 4) {
+        _block('4 renewals done – a new permit is needed.');
+      }
       list.add(const RenewalRecord());
       idx = list.length - 1;
     }
@@ -1727,6 +1900,8 @@ class PtwController extends StateNotifier<PtwState> {
     required HandSignResult sign,
   }) async {
     _ensure(state.role == PtwRole.pic, 'request closure');
+    if (permit.status != 'open') _block('The permit is not open.');
+    _block(PtwEngine.closureBlockReason(permit, DateTime.now()));
     final now = DateTime.now().millisecondsSinceEpoch;
     final fields = Map<String, dynamic>.from(permit.fields);
     if (permit.type == PermitType.swap && updatedConditions != null) {
@@ -1762,6 +1937,8 @@ class PtwController extends StateNotifier<PtwState> {
   }) async {
     _ensure(
         PtwAccessPolicy.canConfirmClose(state.role, permit), 'confirm close');
+    if (permit.status != 'closing') _block('Closure was not requested yet.');
+    _block(PtwEngine.closureBlockReason(permit, DateTime.now()));
     final now = DateTime.now().millisecondsSinceEpoch;
     final sig =
         _buildStampedSig(formFields: permit.fields, sign: sign, timestamp: now);
@@ -1797,6 +1974,7 @@ class PtwController extends StateNotifier<PtwState> {
     required HandSignResult sign,
   }) async {
     _ensure(PtwAccessPolicy.canSuspend(state.role, permit), 'suspend');
+    if (permit.status != 'open') _block('Only an open permit can be suspended.');
     final now = DateTime.now().millisecondsSinceEpoch;
     final sig =
         _buildStampedSig(formFields: permit.fields, sign: sign, timestamp: now);
@@ -1820,6 +1998,7 @@ class PtwController extends StateNotifier<PtwState> {
 
   Future<void> resumePermit({required Permit permit}) async {
     _ensure(PtwAccessPolicy.isPm(state.role, permit), 'resume');
+    if (permit.status != 'suspended') _block('The permit is not suspended.');
     final now = DateTime.now().millisecondsSinceEpoch;
     final updated = permit.copyWith(
       status: 'open',
@@ -1836,6 +2015,9 @@ class PtwController extends StateNotifier<PtwState> {
     required HandSignResult sign,
   }) async {
     _ensure(PtwAccessPolicy.canCancelOpen(state.role, permit), 'cancel');
+    if (!const {'open', 'suspended'}.contains(permit.status)) {
+      _block('Only an open or suspended permit can be cancelled.');
+    }
     final now = DateTime.now().millisecondsSinceEpoch;
     final baseWhy = reasonCategory.trim().isNotEmpty
         ? reasonCategory.trim()
