@@ -15,6 +15,9 @@ bool _isArabic(BuildContext context) =>
 const _arabicStyle =
     TextStyle(letterSpacing: 0, fontFamilyFallback: [kArabicFont]);
 
+/// The first letter of the text is Arabic.
+final _startsArabic = RegExp(r'^[^A-Za-z\u0600-\u06FF]*[\u0600-\u06FF]');
+
 class Text extends StatelessWidget {
   const Text(
     String this.data, {
@@ -59,15 +62,21 @@ class Text extends StatelessWidget {
         : style;
     // A text without Arabic letters (number, name, time range) reads from
     // left to right, but stays on the right side of the screen.
+    // On the English screen a sentence that starts in Arabic still reads from
+    // right to left, or its words are shuffled around the numbers in it.
+    final arabicSentence =
+        !arabicUi && data != null && _startsArabic.hasMatch(shown);
     final direction = !arabicUi
-        ? null
+        ? (arabicSentence ? TextDirection.rtl : null)
         : arabicText || span != null
             ? TextDirection.rtl
             : TextDirection.ltr;
     final align = textAlign ??
         (arabicUi
             ? DefaultTextStyle.of(context).textAlign ?? TextAlign.right
-            : null);
+            : arabicSentence
+                ? DefaultTextStyle.of(context).textAlign ?? TextAlign.left
+                : null);
     if (span != null) {
       return m.Text.rich(
         arabicUi ? _trSpan(span!) : span!,

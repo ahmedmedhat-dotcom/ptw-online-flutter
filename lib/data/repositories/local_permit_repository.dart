@@ -5,7 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/logging/error_log.dart';
 import '../models/permit_models.dart';
-import '../seed/sample_permits.dart';
+import '../seed/simulation_permits.dart';
 import '../storage/image_store.dart';
 import 'permit_repository.dart';
 
@@ -57,7 +57,7 @@ class LocalPermitRepository implements PermitRepository {
     final raw = prefs.getString(keyPermits);
     if (raw == null || raw.isEmpty) {
       // First run only: seed sample data.
-      final seed = buildSamplePermits();
+      final seed = buildDemoPermits();
       await savePermits(seed);
       return seed;
     }
@@ -285,7 +285,7 @@ class LocalPermitRepository implements PermitRepository {
   @override
   Future<List<Permit>> resetToSample() async {
     await _backupCurrent('reset-to-sample');
-    final seed = buildSamplePermits();
+    final seed = buildDemoPermits();
     await savePermits(seed);
     return seed;
   }

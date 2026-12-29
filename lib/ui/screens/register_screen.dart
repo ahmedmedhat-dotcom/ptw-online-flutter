@@ -294,14 +294,16 @@ class _MobileRegisterCards extends StatelessWidget {
                     children: [
                       Row(
                         children: [
-                          Text(
-                            r.permitNo,
-                            style: tt.titleMedium?.copyWith(
-                              color: AlstomColors.electricBlue,
-                              decoration: TextDecoration.underline,
+                          Expanded(
+                            child: Text(
+                              r.permitNo,
+                              style: tt.titleMedium?.copyWith(
+                                color: AlstomColors.electricBlue,
+                                decoration: TextDecoration.underline,
+                              ),
                             ),
                           ),
-                          const Spacer(),
+                          const SizedBox(width: 8),
                           AlstomPermitChip(type: PermitType.fromCode(r.type)),
                         ],
                       ),
