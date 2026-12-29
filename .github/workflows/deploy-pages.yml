@@ -61,6 +61,13 @@ jobs:
           --dart-define=SUPABASE_URL=${{ vars.SUPABASE_URL }}
           --dart-define=SUPABASE_PUBLISHABLE_KEY=${{ vars.SUPABASE_PUBLISHABLE_KEY }}
 
+      # The demo for the team, at /demo/: invented permits, no sign-in, no
+      # server, and its own browser storage (PTW_DEMO).
+      - name: Build the shared demo
+        run: |
+          flutter build web --release --no-web-resources-cdn --base-href "/ptw-online-flutter/demo/" --dart-define=PTW_DEMO=true --output build/web_demo
+          cp -R build/web_demo build/web/demo
+
       - name: Upload artifact
         if: github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v3

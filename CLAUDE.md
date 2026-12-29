@@ -30,6 +30,7 @@ flutter build apk --release
 ```
 
 - **Live Deployed Web App:** https://ahmedmedhat-dotcom.github.io/ptw-online-flutter/
+- **Shared demo (invented permits, no sign-in, no server):** https://ahmedmedhat-dotcom.github.io/ptw-online-flutter/demo/ — built by the same workflow with `--dart-define=PTW_DEMO=true`; same web address as the live site, so it must keep its own browser storage (`BackendConfig.isSharedDemo`)
 - **Optional Browser MCP:** `claude mcp add playwright -- npx @playwright/mcp@latest` (useful for visual/DOM smoke checks on the live site or local `localhost:8080`; remember Flutter Web renders on canvas, so use `flutter test` for form/logic assertions).
 
 ---

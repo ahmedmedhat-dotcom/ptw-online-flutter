@@ -3,10 +3,15 @@ import 'dart:js_interop';
 
 import 'package:web/web.dart' as web;
 
+import '../../core/config/backend_config.dart';
 import 'image_store.dart';
 
 ImageStore createPlatformImageStore(bool serverCache) =>
-    IndexedDbImageStore(serverCache ? 'ptw-server-images' : 'ptw-images');
+    IndexedDbImageStore(serverCache
+        ? 'ptw-server-images'
+        : BackendConfig.isSharedDemo
+            ? 'ptw-demo-images'
+            : 'ptw-images');
 
 /// Web: IndexedDB database [_dbName] (`ptw-images` on-device permits,
 /// `ptw-server-images` cache of server images), object store `images`
