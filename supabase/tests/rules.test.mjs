@@ -8,7 +8,7 @@ const c = (x) => structuredClone(x);
 const name = (r) => `Sample ${r}`;
 const sig = (r, t = 5) => ({ n: name(r), r, t });
 const fresh = (r, t = 5) => ({ ...sig(r, t), img: 'data:image/png;base64,AAAA', hand: true });
-const F = { numCode: 'Sec01', enrReq: 'Cut line', track: 'UP', kpFrom: '12+000', kpTo: '13+000', dateFrom: '2026-12-20', dateTo: '2026-12-30', timeFrom: '08:00', timeTo: '16:00' };
+const F = { numCode: 'Sec01', enrReq: 'Cut line', track: 'UP', kpFrom: '12+000', kpTo: '13+000', dateFrom: '2026-12-20', dateTo: '2026-12-30', timeFrom: '08:00', timeTo: '16:00', ehsP: { 'Cold work': '' }, ehsPhotos: { 'Cold work': ['data:image/jpeg;base64,AAAA'] } };
 const tap = (x = {}) => ({
   id: 'permit0001', project: 'CL1', type: 'TAP', status: 'open', number: 'CL1-TAP-0001', f: { ...F },
   sig: {}, bookins: [], dailyWindows: [], renewals: [], log: [], ...x,
@@ -226,7 +226,7 @@ test('daily working time is required and at most 12 hours, for every type', () =
 test('attached photos: images only, and not too many', () => {
   const img = 'data:image/jpeg;base64,AAAA';
   const make = (f) => tap({ status: 'ehs', number: undefined, f: { ...F, ...f }, sig: { req: sig('PIC'), pic: sig('PIC') } });
-  accepted(null, make({ workersPhotos: [img, 'ptwimg:' + 'a'.repeat(64)], ehsPhotos: { 'Hot work': [img] } }), 'PIC');
+  accepted(null, make({ workersPhotos: [img, 'ptwimg:' + 'a'.repeat(64)], ehsP: { 'Hot work': '' }, ehsPhotos: { 'Hot work': [img] } }), 'PIC');
   refused(/photo/, null, make({ workersPhotos: Array(7).fill(img) }), 'PIC');
   refused(/photo/, null, make({ ehsPhotos: { 'Hot work': Array(4).fill(img) } }), 'PIC');
   for (const bad of [['https://example.com/x.jpg'], 'x', [{ a: 1 }]]) {
@@ -234,4 +234,33 @@ test('attached photos: images only, and not too many', () => {
     refused(/photo/, null, make({ ehsPhotos: { 'Hot work': bad } }), 'PIC');
   }
   refused(/photo/, null, make({ ehsPhotos: ['x'] }), 'PIC');
+});
+
+test('TAP and GWP: the PIC names each EHS permit with its photo, at least one', () => {
+  const img = 'data:image/jpeg;base64,AAAA';
+  for (const type of ['TAP', 'GWP']) {
+    const make = (f) => {
+      const { ehsP, ehsPhotos, ...rest } = F;
+      return tap({ type, status: 'ehs', number: undefined, sig: { req: sig('PIC'), pic: sig('PIC') },
+        f: { ...rest, numCode: type === 'TAP' ? 'Sec01' : 'EIS01', ...f } });
+    };
+    const hot = { ehsP: { 'Hot work': '' }, ehsPhotos: { 'Hot work': [img] } };
+    accepted(null, make(hot), 'PIC');
+    accepted(null, make({ ehsP: { Other: 'Diving' }, ehsPhotos: { Other: [img] } }), 'PIC');
+    for (const f of [{}, { ehsP: {} }, { ehsNone: true }, { ehsP: 'x' }, { ehsP: ['x'] },
+      { ehsP: { 'Hot work': '' } }, { ehsP: { 'Hot work': '' }, ehsPhotos: { 'Hot work': [] } },
+      { ehsP: { 'Hot work': '', Lifting: '' }, ehsPhotos: { 'Hot work': [img] } },
+      { ehsP: { Other: ' ' }, ehsPhotos: { Other: [img] } }]) {
+      refused(/EHS permit/, null, make(f), 'PIC');
+    }
+  }
+  // Returned before this rule: attached when it is sent again.
+  const { ehsP, ehsPhotos, ...before } = F;
+  const rej = tap({ status: 'rejected', number: undefined, f: before });
+  const again = edit(rej, (n) => { n.status = 'ehs'; n.sig = { req: sig('PIC'), pic: sig('PIC') }; });
+  refused(/EHS permit/, rej, again, 'PIC');
+  accepted(rej, edit(again, (n) => { n.f.ehsP = ehsP; n.f.ehsPhotos = ehsPhotos; }), 'PIC');
+  // Already in approval: carries on as it is.
+  const waiting = tap({ status: 'ehs', number: undefined, f: before, sig: { req: sig('PIC', 1), pic: sig('PIC', 1) } });
+  accepted(waiting, edit(waiting, (n) => { n.status = 'pm'; n.sig.ehs = sig('EHS'); }), 'EHS');
 });

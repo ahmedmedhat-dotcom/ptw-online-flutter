@@ -701,6 +701,11 @@ const Map<String, String> kArabic = {
   'Select an option': 'اختر',
   'Select at least one option': 'اختر واحدًا على الأقل',
   'EHS permits': 'تصاريح EHS',
+  'EHS permits *': 'تصاريح EHS *',
+  'Not stated': 'غير محدد',
+  'Select the EHS permits of the work': 'اختر تصاريح EHS الخاصة بالشغل',
+  'No EHS permit is attached to this request. Return it if the work needs one.':
+      'لا يوجد تصريح EHS مرفق مع هذا الطلب. أرجعه إذا كان الشغل يحتاج تصريحًا.',
   'No.': 'الرقم',
   ' No. {}': ' رقم {}',
   'Item {}': 'بند {}',

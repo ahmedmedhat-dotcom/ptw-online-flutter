@@ -184,7 +184,7 @@ void main() {
     expect(c.state.availableRoles, isNot(contains(PtwRole.req)));
 
     c.setRole(PtwRole.ehs);
-    const f = {'company': 'RME', 'dateFrom': '2026-12-20', 'dateTo': '2026-12-22', 'timeFrom': '08:00', 'timeTo': '16:00'};
+    const f = {'company': 'RME', 'dateFrom': '2026-12-20', 'dateTo': '2026-12-22', 'timeFrom': '08:00', 'timeTo': '16:00', 'ehsP': {'Cold work': ''}, 'ehsPhotos': {'Cold work': ['data:image/jpeg;base64,AAAA']}};
     await expectLater(c.submitNew(type: PermitType.gwp, fields: f, sign: sign), throwsA(isA<PtwAccessDenied>()));
     c.setRole(PtwRole.pic);
     final p = await c.submitNew(type: PermitType.gwp, fields: f, sign: sign);

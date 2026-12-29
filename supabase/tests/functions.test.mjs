@@ -29,7 +29,7 @@ const role = (who) => USERS[who][3][0][1];
 const name = (who) => USERS[who][1];
 const sig = (who, t) => ({ n: name(who), r: role(who), t });
 const fresh = (who, t) => ({ ...sig(who, t), img: SIGNATURE, hand: true });
-const DATES = { dateFrom: '2026-12-20', dateTo: '2026-12-27', timeFrom: '08:00', timeTo: '16:00' };
+const DATES = { dateFrom: '2026-12-20', dateTo: '2026-12-27', timeFrom: '08:00', timeTo: '16:00', ehsP: { 'Cold work': '' }, ehsPhotos: { 'Cold work': ['data:image/jpeg;base64,AAAA'] } };
 const log = (who, t, w) => ({ t, r: role(who), n: name(who), w });
 
 async function save(who, permits, now = Date.now()) {

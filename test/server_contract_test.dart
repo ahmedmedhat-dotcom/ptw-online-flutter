@@ -151,7 +151,7 @@ void main() {
     Future<Permit> request(PermitType type, Map<String, dynamic> f) async {
       c.setRole(PtwRole.pic);
       final code = type == PermitType.tap ? 'Sec01' : 'EIS01';
-      return c.submitNew(type: type, fields: {'numCode': code, ...f, ...dates()}, sign: _routine);
+      return c.submitNew(type: type, fields: {'numCode': code, 'ehsP': {'Cold work': ''}, 'ehsPhotos': {'Cold work': ['data:image/jpeg;base64,AAAA']}, ...f, ...dates()}, sign: _routine);
     }
 
     Future<void> check(String id) async {

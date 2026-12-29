@@ -451,13 +451,7 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
       }
     }
 
-    // A selected EHS permit needs its photo ("Other": also which one).
-    for (final k in _ehsPermitsChecked) {
-      if ((_ehsPhotos[k] ?? const []).isEmpty ||
-          (k == 'Other' && _otherEhsPermit.text.trim().isEmpty)) {
-        errs.add('ehsP');
-      }
-    }
+    if (PtwEngine.validateEhsPermits(type, _ehsFields()) != null) errs.add('ehsP');
 
     setState(() => _errors
       ..clear()
@@ -529,11 +523,6 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
       }
     }
 
-    final ehsP = <String, String>{};
-    for (final k in _ehsPermitsChecked) {
-      ehsP[k] = k == 'Other' ? _otherEhsPermit.text.trim() : '';
-    }
-
     final fields = <String, dynamic>{
       'company': _company,
       if (_company == 'Subcontractor') 'subName': v('subName'),
@@ -550,10 +539,6 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
       'emergency': v('emergency'),
       if (asksCode) 'numCode': numCode,
       if (_workersPhotos.isNotEmpty) 'workersPhotos': [..._workersPhotos],
-    };
-    final ehsPhotos = {
-      for (final k in _ehsPermitsChecked)
-        if ((_ehsPhotos[k] ?? const []).isNotEmpty) k: [..._ehsPhotos[k]!],
     };
 
     if (type == PermitType.tap) {
@@ -586,8 +571,7 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
         'ms': v('ms'),
         'ra': v('ra'),
         'workersList': _workersList,
-        'ehsP': ehsP,
-        if (ehsPhotos.isNotEmpty) 'ehsPhotos': ehsPhotos,
+        ..._ehsFields(),
         'swapYN': _swapYN,
         if (_swapYN == 'Yes') 'swap': v('swap'),
       });
@@ -607,8 +591,7 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
         'ms': v('ms'),
         'ra': v('ra'),
         'workersList': _workersList,
-        'ehsP': ehsP,
-        if (ehsPhotos.isNotEmpty) 'ehsPhotos': ehsPhotos,
+        ..._ehsFields(),
         'loto': _loto,
         if (_loto == 'Required') 'lotoNo': v('lotoNo'),
         'swapYN': _swapYN,
@@ -1650,6 +1633,20 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
     );
   }
 
+  Map<String, dynamic> _ehsFields() {
+    final photos = {
+      for (final k in _ehsPermitsChecked)
+        if ((_ehsPhotos[k] ?? const []).isNotEmpty) k: [..._ehsPhotos[k]!],
+    };
+    return {
+      'ehsP': {
+        for (final k in _ehsPermitsChecked)
+          k: k == 'Other' ? _otherEhsPermit.text.trim() : '',
+      },
+      if (photos.isNotEmpty) 'ehsPhotos': photos,
+    };
+  }
+
   Widget _buildEhsPermitsEditor(List<String> options) {
     final hasErr = _errors.contains('ehsP');
     final tt = Theme.of(context).textTheme;
@@ -1657,7 +1654,7 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'EHS permits',
+          'EHS permits *',
           style: tt.labelLarge?.copyWith(
             color: hasErr
                 ? AlstomColors.accessibleRed
@@ -1726,7 +1723,9 @@ class _NewRequestScreenState extends ConsumerState<NewRequestScreen> {
           ),
         if (hasErr)
           Text(
-            'Upload each selected EHS permit ("Other": also write which one)',
+            _ehsPermitsChecked.isEmpty
+                ? 'Select the EHS permits of the work'
+                : 'Upload each selected EHS permit ("Other": also write which one)',
             style: tt.bodySmall?.copyWith(color: AlstomColors.accessibleRed),
           ),
       ],

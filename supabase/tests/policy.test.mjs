@@ -13,7 +13,7 @@ const fresh = (n, r, t) => ({ ...sig(n, r, t), img: 'data:image/png;base64,AAAA'
 function gwp(extra = {}) {
   return {
     id: 'permit0001', project: 'CL1', type: 'GWP', status: 'pic',
-    f: { company: 'ALSTOM', workFor: 'ALSTOM', title: 'Sample work', numCode: 'EIS01', dateFrom: '2026-12-20', dateTo: '2026-12-27', timeFrom: '08:00', timeTo: '16:00' },
+    f: { company: 'ALSTOM', workFor: 'ALSTOM', title: 'Sample work', numCode: 'EIS01', dateFrom: '2026-12-20', dateTo: '2026-12-27', timeFrom: '08:00', timeTo: '16:00', ehsP: { 'Cold work': '' }, ehsPhotos: { 'Cold work': ['data:image/jpeg;base64,AAAA'] } },
     sig: { req: sig('Sample Requester', 'REQ', 1) },
     bookins: [], renewals: [], log: [],
     ...extra,
