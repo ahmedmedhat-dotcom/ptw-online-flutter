@@ -190,4 +190,18 @@ void main() {
     expect(find.text('Report sent'), findsOneWidget);
     expect(find.text('Other'), findsNothing);
   });
+
+  testWidgets('an Arabic sentence with numbers reads in order on the English '
+      'screen', (tester) async {
+    await tester.pumpWidget(const MaterialApp(
+      home: Column(children: [
+        ui.Text('توريد 6 كبائن، وزن الواحدة 320 كجم', typed: true),
+        ui.Text('Work: توريد 6 كبائن', typed: true),
+      ]),
+    ));
+    final shown = tester.widgetList<RichText>(find.byType(RichText)).toList();
+    expect(shown[0].textDirection, TextDirection.rtl);
+    expect(shown[0].textAlign, TextAlign.left);
+    expect(shown[1].textDirection, isNot(TextDirection.rtl));
+  });
 }

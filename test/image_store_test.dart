@@ -83,8 +83,9 @@ void main() {
     expect(images.items.length, 2);
 
     // Reset keeps a backup of the photo data, so its images must survive.
+    // The demo permits bring two pictures of their own.
     await repo.resetToSample();
-    expect(images.items.length, 2);
+    expect(images.items.length, 4);
 
     // A plain save without photos and without a backup reference drops them.
     final prefs = await SharedPreferences.getInstance();

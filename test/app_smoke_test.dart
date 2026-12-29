@@ -194,7 +194,7 @@ void main() {
     await tester.pumpAndSettle();
     await ProviderScope.containerOf(tester.element(find.text('New request').first))
         .read(ptwControllerProvider.notifier)
-        .setCurrentUserName('A. Samir');
+        .setCurrentUserName('Ahmed Samir');
     await tester.pumpAndSettle();
     await tester.tap(find.text('New request').first);
     await tester.pumpAndSettle();
